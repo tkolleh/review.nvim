@@ -55,7 +55,7 @@ describe("comment box line wrapping", function()
       .. "instead of growing the box unbounded past the edge of the window"
     helpers.add(store, "test.lua", 1, "issue", long_text)
 
-    marks.render_for_buffer(bufnr, "new", "test.lua")
+    marks.render_for_buffer(bufnr, "right", "test.lua")
 
     local virt_lines = box_virt_lines()
     assert.is_true(#virt_lines > 3, "expected wrapping to produce more than one content line")
@@ -66,7 +66,7 @@ describe("comment box line wrapping", function()
       .. "instead of growing the box unbounded past the edge of the window"
     helpers.add(store, "test.lua", 1, "issue", long_text)
 
-    marks.render_for_buffer(bufnr, "new", "test.lua")
+    marks.render_for_buffer(bufnr, "right", "test.lua")
 
     local win_width = vim.api.nvim_win_get_width(win)
     for _, line in ipairs(box_virt_lines()) do
@@ -83,7 +83,7 @@ describe("comment box line wrapping", function()
       .. "instead of growing the box unbounded past the edge of the window"
     helpers.add(store, "test.lua", 1, "issue", long_text)
 
-    marks.render_for_buffer(bufnr, "new", "test.lua")
+    marks.render_for_buffer(bufnr, "right", "test.lua")
 
     local virt_lines = box_virt_lines()
     local first_width = line_width(virt_lines[1])
@@ -96,7 +96,7 @@ describe("comment box line wrapping", function()
     local unbreakable = string.rep("x", 200)
     helpers.add(store, "test.lua", 1, "note", unbreakable)
 
-    marks.render_for_buffer(bufnr, "new", "test.lua")
+    marks.render_for_buffer(bufnr, "right", "test.lua")
 
     local win_width = vim.api.nvim_win_get_width(win)
     for _, line in ipairs(box_virt_lines()) do
@@ -107,7 +107,7 @@ describe("comment box line wrapping", function()
   it("does not wrap a short comment", function()
     helpers.add(store, "test.lua", 1, "note", "Short comment")
 
-    marks.render_for_buffer(bufnr, "new", "test.lua")
+    marks.render_for_buffer(bufnr, "right", "test.lua")
 
     -- header + 1 content line + footer
     assert.equals(3, #box_virt_lines())

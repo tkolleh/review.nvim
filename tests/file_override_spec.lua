@@ -43,14 +43,12 @@ describe("marks file_override", function()
       assert.equals(2, extmarks[1][2])
     end)
 
-    it("renders comments when buffer has codediff:// name that would fail parsing", function()
-      -- Simulate the actual codediff URI format that breaks the old regex
-      vim.api.nvim_buf_set_name(bufnr, "codediff:///Users/george/repo///abc123/src/app.lua")
+    it("uses the override even when the buffer name is an unrelated URI", function()
+      vim.api.nvim_buf_set_name(bufnr, "snapshot://revision/42")
 
       helpers.add(store, "src/app.lua", 3, "note", "A note")
 
-      -- Without file_override this would fail (old regex can't parse this URI)
-      marks.render_for_buffer(bufnr, "new", "src/app.lua")
+      marks.render_for_buffer(bufnr, "right", "src/app.lua")
 
       local ns_id = vim.api.nvim_create_namespace("review")
       local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns_id, 0, -1, { details = true })
@@ -92,10 +90,10 @@ describe("marks file_override", function()
     end)
 
     it("passes side through when using file_override", function()
-      helpers.add(store, "src/app.lua", 3, "issue", "Old side comment", nil, "old")
+      helpers.add(store, "src/app.lua", 3, "issue", "Left side comment", nil, "left")
 
-      -- Request "new" side: should not find the "old" comment
-      marks.render_for_buffer(bufnr, "new", "src/app.lua")
+      -- Request "right" side: should not find the "left" comment
+      marks.render_for_buffer(bufnr, "right", "src/app.lua")
 
       local ns_id = vim.api.nvim_create_namespace("review")
       local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns_id, 0, -1, { details = true })

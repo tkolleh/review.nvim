@@ -76,7 +76,7 @@ describe("per-author comment box border color", function()
       vim.o.background = "dark"
       local comment = helpers.add(store, "test.lua", 1, "note", "Short comment", nil, nil, "tj")
 
-      marks.render_for_buffer(bufnr, "new", "test.lua")
+      marks.render_for_buffer(bufnr, "right", "test.lua")
 
       local virt_lines = box_virt_lines()
       assert.equals(3, #virt_lines) -- header + 1 content line + footer
@@ -106,7 +106,7 @@ describe("per-author comment box border color", function()
       vim.o.background = "light"
       local comment = helpers.add(store, "test.lua", 1, "note", "Short comment", nil, nil, "tj")
 
-      marks.render_for_buffer(bufnr, "new", "test.lua")
+      marks.render_for_buffer(bufnr, "right", "test.lua")
 
       local border_hl = box_virt_lines()[1][1][2]
       assert.equals(comment.color_light, hex_of(border_hl))
