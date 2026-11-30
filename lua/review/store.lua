@@ -484,19 +484,18 @@ function M.count()
   return count
 end
 
+---@return boolean ok, string|nil err
 function M.clear()
+  local ok, err = storage.clear()
+  if not ok then return false, err end
   M.reset()
-  storage.clear()
-  storage.clear_revisions()
+  return true
 end
 
 ---Soft-deletes every comment in the current session, regardless of author
 ---(specs/review-storage.allium's ClearingSessionComments): stamps
 ---deleted_at rather than removing rows, so an accidental clear stays
----recoverable via direct storage access until storage.lua's hard-delete
----sweep purges it past the retention window. Distinct from M.clear() above,
----which removes the storage file itself -- the `:Review clear` reset path
----for a stale schema.
+---recoverable via direct storage access while the database exists.
 ---@param callback fun(ok: boolean, err: string|nil)
 function M.clear_comments(callback)
   local sql = "UPDATE review_comments SET deleted_at = now() WHERE deleted_at IS NULL RETURNING id;"

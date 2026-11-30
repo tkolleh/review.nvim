@@ -265,107 +265,20 @@ function M.ensure_schema(db_path, callback)
   end)
 end
 
-local EXPIRY_SECONDS = 7 * 24 * 60 * 60
-
 M.config = {
-  session_retention_seconds = EXPIRY_SECONDS,
   write_contention_max_retries = 3,
   write_contention_backoff_ms = 50,
 }
 
--- Sweeps *.duckdb files older than the retention window, using file mtime
--- rather than tracking session activity -- simple and good enough since
--- storage files are disposable per-branch caches, not durable records.
----@return number removed count of files removed
-function M.cleanup_expired_now()
-  local files = vim.fn.glob(data_dir .. "/*.duckdb", false, true)
-  local now = os.time()
-  local removed = 0
-  for _, filepath in ipairs(files) do
-    local mtime = vim.fn.getftime(filepath)
-    if mtime > 0 and (now - mtime) > M.config.session_retention_seconds then
-      os.remove(filepath)
-      schema_ready[filepath] = nil
-      removed = removed + 1
-    end
-  end
-  return removed
-end
-
--- Row-level counterpart to cleanup_expired_now: hard-deletes comments
--- store.lua's M.clear_comments soft-deleted (stamped deleted_at) more than
--- session_retention_seconds ago, across every known storage file. Files
--- cleanup_expired_now already removed above are simply absent from this
--- glob re-run, so there's no wasted work sweeping a file about to be gone.
----@param callback fun(removed: number) total rows hard-deleted, across all files
-function M.hard_delete_expired_comments_now(callback)
-  local files = vim.fn.glob(data_dir .. "/*.duckdb", false, true)
-  if #files == 0 then
-    callback(0)
-    return
-  end
-
-  local sql = string.format(
-    "DELETE FROM review_comments WHERE deleted_at IS NOT NULL AND deleted_at <= now() - INTERVAL '%d seconds' RETURNING id;",
-    M.config.session_retention_seconds
-  )
-
-  local remaining = #files
-  local total = 0
-  for _, filepath in ipairs(files) do
-    duckdb.query(filepath, sql, nil, function(ok, result)
-      if ok and result then
-        total = total + #result
-      end
-      remaining = remaining - 1
-      if remaining == 0 then
-        callback(total)
-      end
-    end)
-  end
-end
-
-local cleanup_done = false
-
--- Wires both retention sweeps together, deferred so it never delays
--- startup. Neither sweep was reachable before this (cleanup_expired_now had
--- no caller anywhere in the plugin -- a dormant bug, not a deliberate
--- opt-in), so this is a real behavioural change: existing storage files
--- already past the retention window get swept on first load after
--- upgrading. Notifying what was removed keeps that from being silent.
-function M.cleanup_expired()
-  if cleanup_done then
-    return
-  end
-  cleanup_done = true
-
-  vim.defer_fn(function()
-    local removed_sessions = M.cleanup_expired_now()
-    M.hard_delete_expired_comments_now(function(removed_comments)
-      local parts = {}
-      if removed_sessions > 0 then
-        table.insert(parts, string.format("%d expired session(s)", removed_sessions))
-      end
-      if removed_comments > 0 then
-        table.insert(parts, string.format("%d expired comment(s)", removed_comments))
-      end
-      if #parts > 0 then
-        vim.notify(
-          "review.nvim: removed " .. table.concat(parts, ", "),
-          vim.log.levels.INFO,
-          { title = "review.nvim" }
-        )
-      end
-    end)
-  end, 0)
-end
-
+---@return boolean ok, string|nil err
 function M.clear()
   local path = M.get_storage_path()
-  if path then
-    os.remove(path)
-    schema_ready[path] = nil
-  end
+  if not path then return false, "No storage path for this review" end
+
+  local ok, err = vim.uv.fs_unlink(path)
+  if not ok then return false, err end
+  schema_ready[path] = nil
+  return true
 end
 
 return M
