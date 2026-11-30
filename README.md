@@ -1,6 +1,6 @@
 # review.nvim 🧐
 
-Code review annotations optimized for AI feedback loops.
+Annotate local Git diffs in DiffBandit’s left and right panes, then share the comments as Markdown.
 
 > **Hard fork** of [georgeguimaraes/review.nvim](https://github.com/georgeguimaraes/review.nvim) as of `v2.0.0`: storage was rewritten onto DuckDB (multi-writer safe), and the focus is now general-purpose multi-author commenting.
 
@@ -17,24 +17,25 @@ review.nvim reviews local diffs (working tree, commits, revision ranges) — it 
 - Auto-export comments to clipboard when closing
 - Send comments directly to [sidekick.nvim](https://github.com/folke/sidekick.nvim) for AI chat
 - Commit picker modal to select specific commits to review
-- Built on top of codediff.nvim
+- Annotate either pane of a diffbandit.nvim diff
 
 ## Requirements
 
-- Neovim >= 0.11
-- [codediff.nvim](https://github.com/esmuellert/codediff.nvim)
+- Neovim >= 0.11 and Git
+- [diffbandit.nvim](https://github.com/tkolleh/diffbandit.nvim/tree/feat/integation) with the session events and `goto_file` API (tested at `d760271`)
 - [nui.nvim](https://github.com/MunifTanjim/nui.nvim)
 - [`duckdb`](https://duckdb.org) CLI on your `$PATH` (used for comment storage)
 
 ## Installation
 
-Using lazy.nvim:
+Using lazy.nvim with a local DiffBandit checkout (adjust `dir` to its location):
 
 ```lua
 {
   "tkolleh/review.nvim",
   dependencies = {
-    "esmuellert/codediff.nvim",
+    -- For local development, load the working checkout, including uncommitted changes.
+    { dir = vim.fn.expand("~/ws/diffbandit.nvim") },
     "MunifTanjim/nui.nvim",
   },
   cmd = { "Review" },
@@ -49,7 +50,7 @@ Using lazy.nvim:
 ## Usage
 
 ```vim
-:Review              " Open codediff with comment keymaps (default)
+:Review              " Open a working-tree diff with review keymaps
 :Review open         " Same as above
 :Review commits      " Select commits to review (picker modal)
 :Review commits SHA  " Review a single commit (diffs SHA^ against SHA)
@@ -65,15 +66,15 @@ Using lazy.nvim:
 
 ## Workflow
 
-Open a review with `:Review` (staged/unstaged changes) or `:Review commits` (pick specific commits). For a PR-style review run `:Review merge-base origin/main`; to diff the working tree against any ref, run `:CodeDiff REF` — review's keymaps attach to any codediff session. The diff opens in a new tab, locked against edits, with a file panel on the left.
+Open a review with `:Review` (staged/unstaged changes) or `:Review commits` (pick specific commits). For a PR-style review, run `:Review merge-base origin/main`. DiffBandit owns the two panes: the left shows the source, and the right shows the destination. In a working-tree diff you can edit the file in the right pane; commit and range snapshots stay read-only.
 
-Navigate with codediff's `]f`/`[f` (files), `<leader>b` (file panel), `t` (side-by-side/inline), `<C-w>h`/`<C-w>l` (old/new pane). Press `<localleader>c` on a line to comment; pick a type (note, suggestion, issue, praise) from the menu. The comment renders as a box below the line with a sign in the gutter.
+Press `<localleader>c` on a line to comment; pick a type (note, suggestion, issue, praise) from the menu. The comment renders as a box below the line with a sign in the gutter.
 
-Visually select a range before `<localleader>c` for a multi-line comment, or press `<localleader>f` for a file-level comment. Left-side (old) and right-side (new) comments only show on their own side.
+Visually select a range before `<localleader>c` for a multi-line comment, or press `<localleader>f` for a file-level comment. Line and range comments appear only on the pane where you placed them.
 
 Use `]n`/`[n` to jump between comments, `<localleader>e` to edit, `<localleader>d` to delete, `c` to list and jump to any comment.
 
-Press `q` to close the review — this copies all comments to the clipboard as structured markdown (see [Export Format](#export-format)) and shows a preview, ready to paste into Claude Code, sidekick.nvim (`S`), or any AI chat. Comments persist per branch and survive closing Neovim, expiring after 7 days.
+Press `q` to copy all comments as [Markdown](#export-format) and close the review. Press `X` to copy and preview them without closing, or `S` to send them to sidekick.nvim. Comments persist per branch or revision range without an expiry date. Closing a review or Neovim never deletes its database.
 
 Author border colors are computed by DuckDB (a `GENERATED ALWAYS AS` column), so they only apply to sessions created after upgrading; run `:Review clear` to reset an older session file.
 
@@ -87,7 +88,7 @@ npx skills@latest add https://github.com/tkolleh/review.nvim/tree/main/skills/re
 
 ## Keybindings and configuration (in diff view)
 
-The diff is always locked against edits, so review.nvim's own keys never shadow a Vim motion. Each key is an option under `opts.keymaps`; set it to `false` to disable it.
+Review mappings apply to the two diff panes. Each key is an option under `opts.keymaps`; set it to `false` to disable it.
 
 | Key | Option | Action |
 |-----|--------|--------|
@@ -97,14 +98,13 @@ The diff is always locked against edits, so review.nvim's own keys never shadow 
 | `<localleader>d` | `delete_comment` | Delete comment at cursor |
 | `]n` / `[n` | `next_comment` / `prev_comment` | Jump to next/previous comment |
 | `c` | `list_comments` | List all comments |
-| `C` | `export_clipboard` | Export to clipboard and show preview |
+| `X` | `export_clipboard` | Export to clipboard and show preview |
 | `S` | `send_sidekick` | Send comments to sidekick.nvim |
 | `<C-r>` | `clear_comments` | Clear all comments |
 | `q` | `close` | Close and export comments to clipboard |
 | `?` | `show_help` | Show review.nvim keymap help |
 
-Courtesy of codediff.nvim itself: `]f`/`[f` (next/previous file), `<leader>b` (toggle file panel),
-`t` (toggle side-by-side/inline layout), `g?` (codediff help).
+DiffBandit provides `]f` / `[f` for files, `C` for the commit panel, and `g?` for its keymap help.
 
 **Comment popup** (when adding/editing):
 | Key | Option | Action |
@@ -129,12 +129,20 @@ Comment types: ISSUE (problems to fix), SUGGESTION (improvements), NOTE (observa
 3. **[PRAISE]** `src/hooks/useAuth.ts:12-18` - Clean implementation of the auth flow
 ```
 
-Lines prefixed with `~` (e.g. `:~45`) refer to the old (left) side of the diff. Range comments use `start-end` notation.
+Lines prefixed with `~` (e.g. `:~45`) refer to the left pane. Unprefixed line numbers refer to the right pane. Range comments use `start-end` notation.
+
+**Upgrading:** persisted line comments now use `left` or `right`. Existing databases retain their legacy side constraint: their line comments no longer render, and new line comments cannot be saved. Export or back up comments you want to keep, then run `:Review clear` in each affected review to reset its database. This deletes all comments in that scope; there is no automatic migration. Update the bundled agent skill alongside the plugin so both writers use the same values.
 
 ## Running Tests
 
 ```bash
 just test
+```
+
+To check pane mappings and close/export against a real DiffBandit checkout:
+
+```bash
+DIFFBANDIT_DIR="$HOME/ws/diffbandit.nvim" nvim --headless -u NONE -i NONE -l tests/live_keymaps.lua
 ```
 
 

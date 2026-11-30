@@ -40,7 +40,7 @@ describe("path relativization for comment rendering", function()
       helpers.add(store, "backend/ngen/.github/workflows/ci.yml", 3, "issue", "Fix this workflow")
 
       -- Rendering uses git-root-relative path via file_override (after relativization fix)
-      marks.render_for_buffer(bufnr, "new", "backend/ngen/.github/workflows/ci.yml")
+      marks.render_for_buffer(bufnr, "right", "backend/ngen/.github/workflows/ci.yml")
 
       local ns_id = vim.api.nvim_create_namespace("review")
       local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns_id, 0, -1, { details = true })
@@ -53,7 +53,7 @@ describe("path relativization for comment rendering", function()
       helpers.add(store, "backend/ngen/.github/workflows/ci.yml", 3, "issue", "Fix this workflow")
 
       -- If we pass CWD-relative path (the bug), it won't match
-      marks.render_for_buffer(bufnr, "new", ".github/workflows/ci.yml")
+      marks.render_for_buffer(bufnr, "right", ".github/workflows/ci.yml")
 
       local ns_id = vim.api.nvim_create_namespace("review")
       local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns_id, 0, -1, { details = true })
@@ -62,16 +62,16 @@ describe("path relativization for comment rendering", function()
     end)
 
     it("renders on both sides with git-root-relative paths", function()
-      helpers.add(store, "backend/ngen/src/app.lua", 3, "note", "Old side note", nil, "old")
-      helpers.add(store, "backend/ngen/src/app.lua", 3, "suggestion", "New side suggestion", nil, "new")
+      helpers.add(store, "backend/ngen/src/app.lua", 3, "note", "Left side note", nil, "left")
+      helpers.add(store, "backend/ngen/src/app.lua", 3, "suggestion", "Right side suggestion", nil, "right")
 
       local orig_buf = vim.api.nvim_create_buf(false, true)
       vim.api.nvim_buf_set_lines(orig_buf, 0, -1, false, {
         "line 1", "line 2", "line 3", "line 4",
       })
 
-      marks.render_for_buffer(orig_buf, "old", "backend/ngen/src/app.lua")
-      marks.render_for_buffer(bufnr, "new", "backend/ngen/src/app.lua")
+      marks.render_for_buffer(orig_buf, "left", "backend/ngen/src/app.lua")
+      marks.render_for_buffer(bufnr, "right", "backend/ngen/src/app.lua")
 
       local ns_id = vim.api.nvim_create_namespace("review")
       local orig_marks = vim.api.nvim_buf_get_extmarks(orig_buf, ns_id, 0, -1, { details = true })
@@ -88,7 +88,7 @@ describe("path relativization for comment rendering", function()
     it("comment stored and rendered with same normalized path are found", function()
       local path = "src/components/Button.tsx"
       helpers.add(store, path, 3, "issue", "Needs accessibility attrs")
-      marks.render_for_buffer(bufnr, "new", path)
+      marks.render_for_buffer(bufnr, "right", path)
 
       local ns_id = vim.api.nvim_create_namespace("review")
       local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, ns_id, 0, -1, { details = true })

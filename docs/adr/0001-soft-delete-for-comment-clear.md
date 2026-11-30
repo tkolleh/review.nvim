@@ -1,5 +1,9 @@
 # Soft-delete comments on Comment Clear; hard-delete after the retention window
 
+**Status:** The soft-delete decision still applies. The retention sweeps described
+below were removed: neither databases nor cleared rows expire. Only a confirmed
+`:Review clear` permanently resets the current review's database.
+
 `clear_comments` (bound to `<C-r>`) previously reached `os.remove` on the entire per-branch DuckDB
 file with no confirmation — an unrecoverable action that destroyed every author's comments and any
 other state in the file, reachable via a single keystroke inside a locked review buffer. We instead

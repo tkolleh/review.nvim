@@ -35,17 +35,13 @@ end
 --- Delete a keymap from a buffer if it exists, restoring whatever
 --- buffer-local mapping review's own setup displaced.
 ---@param bufnr number
----@param mode string
----@param lhs string|nil
----@param prior table|nil
-local function del_keymap(bufnr, mode, lhs, prior)
-  if lhs and vim.api.nvim_buf_is_valid(bufnr) then
-    pcall(vim.keymap.del, mode, lhs, { buffer = bufnr })
-    if prior then
-      vim.api.nvim_buf_call(bufnr, function()
-        pcall(vim.fn.mapset, prior)
-      end)
-    end
+local function del_keymap(bufnr, entry)
+  local current = capture_prior_mapping(bufnr, entry.mode, entry.lhs)
+  -- The engine may already have restored this key while replacing sources.
+  if not current or (current.callback or current.rhs) ~= entry.rhs then return end
+  vim.keymap.del(entry.mode, entry.lhs, { buffer = bufnr })
+  if entry.prior then
+    vim.api.nvim_buf_call(bufnr, function() vim.fn.mapset(entry.prior) end)
   end
 end
 
@@ -53,9 +49,9 @@ end
 ---@param bufnr number
 local function clear_buffer_keymaps(bufnr)
   local tracked = keymapped_buffers[bufnr]
-  if tracked then
-    for _, entry in ipairs(tracked) do
-      del_keymap(bufnr, entry[1], entry[2], entry[3])
+  if tracked and vim.api.nvim_buf_is_loaded(bufnr) then
+    for i = #tracked, 1, -1 do
+      del_keymap(bufnr, tracked[i])
     end
   end
 end
@@ -130,8 +126,6 @@ local function show_help()
   entry("clear_comments", "Clear all", action_entries)
   entry("close", "Export & close review", action_entries)
   entry("show_help", "This help", action_entries)
-  table.insert(action_entries, { key = "t", desc = "Toggle layout" })
-  table.insert(action_entries, { key = "g?", desc = "Codediff help" })
 
   local all_entries = {}
   vim.list_extend(all_entries, comment_entries)
@@ -191,30 +185,20 @@ end
 
 ---@param bufnr number
 local function set_buffer_keymaps(bufnr)
-  clear_buffer_keymaps(bufnr)
-
   local cfg = config.get()
   local km = cfg.keymaps
   local mapped = {}
 
-  local function set(lhs, rhs, desc)
-    if is_enabled(lhs) then
-      local prior = capture_prior_mapping(bufnr, "n", lhs)
-      vim.keymap.set("n", lhs, rhs, { buffer = bufnr, noremap = true, silent = true, nowait = true, desc = desc })
-      table.insert(mapped, { "n", lhs, prior })
-    end
-  end
-
-  local function set_visual(lhs, rhs, desc)
-    if is_enabled(lhs) then
-      local prior = capture_prior_mapping(bufnr, "x", lhs)
-      vim.keymap.set("x", lhs, rhs, { buffer = bufnr, noremap = true, silent = true, nowait = true, desc = desc })
-      table.insert(mapped, { "x", lhs, prior })
-    end
+  local function set(lhs, rhs, desc, mode)
+    if not is_enabled(lhs) then return end
+    mode = mode or "n"
+    local prior = capture_prior_mapping(bufnr, mode, lhs)
+    vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, noremap = true, silent = true, nowait = true, desc = desc })
+    table.insert(mapped, { mode = mode, lhs = lhs, rhs = rhs, prior = prior })
   end
 
   set(km.add_comment, function() comments.add_with_menu() end, "Add comment (pick type)")
-  set_visual(km.add_comment, ":<C-u>lua require('review.comments').add_for_range()<CR>", "Add comment for selection")
+  set(km.add_comment, ":<C-u>lua require('review.comments').add_for_range()<CR>", "Add comment for selection", "x")
   set(km.add_file_comment, function() comments.file_comment() end, "File comment")
   set(km.delete_comment, function() comments.delete_at_cursor() end, "Delete comment")
   set(km.edit_comment, function() comments.edit_at_cursor() end, "Edit comment")
@@ -231,58 +215,43 @@ local function set_buffer_keymaps(bufnr)
   keymapped_buffers[bufnr] = mapped
 end
 
-local augroup = nil
+local augroup, pending
 
 ---@param tabpage number
 function M.setup_keymaps(tabpage)
-  local ok, lifecycle = pcall(require, "codediff.ui.lifecycle")
-  if not ok then
-    vim.notify("codediff.ui.lifecycle not available", vim.log.levels.WARN, { title = "review.nvim" })
-    return
+  if tabpage ~= vim.api.nvim_get_current_tabpage() then return end
+  local left, right = require("review.diff").get_buffers(tabpage)
+
+  -- The engine queues its keymap reassertion before publishing open/file
+  -- change, and again on BufEnter/LspAttach. Release our layer before it
+  -- snapshots displaced maps; install after it in the same scheduled queue.
+  local function after_engine()
+    M.clear_keymaps()
+    local request = {}
+    pending = request
+    vim.schedule(function()
+      if pending ~= request or tabpage ~= vim.api.nvim_get_current_tabpage() then return end
+      pending = nil
+      for _, buf in pairs({ left, right }) do
+        if vim.api.nvim_buf_is_loaded(buf) and not keymapped_buffers[buf] then set_buffer_keymaps(buf) end
+      end
+    end)
   end
 
-  if augroup then
-    vim.api.nvim_del_augroup_by_id(augroup)
-  end
+  -- Re-register after the engine's new source-buffer handlers on file change.
   augroup = vim.api.nvim_create_augroup("review_keymaps", { clear = true })
-
-  for bufnr in pairs(keymapped_buffers) do
-    clear_buffer_keymaps(bufnr)
-  end
-  keymapped_buffers = {}
-
-  set_buffer_keymaps(vim.api.nvim_get_current_buf())
-
-  vim.api.nvim_create_autocmd("BufEnter", {
+  vim.api.nvim_create_autocmd({ "BufEnter", "LspAttach" }, {
     group = augroup,
-    callback = function()
-      if vim.api.nvim_get_current_tabpage() ~= tabpage then return end
-      -- Skip floating windows (popups) to avoid overriding their keymaps
-      local win_config = vim.api.nvim_win_get_config(0)
-      if win_config.relative ~= "" then return end
-      if not lifecycle.get_session(tabpage) then return end
-      -- Only apply review keymaps to codediff diff buffers, not the explorer
-      local bufnr = vim.api.nvim_get_current_buf()
-      local orig_buf, mod_buf = lifecycle.get_buffers(tabpage)
-      if bufnr ~= orig_buf and bufnr ~= mod_buf then return end
-      set_buffer_keymaps(bufnr)
+    callback = function(args)
+      if args.buf == left or args.buf == right then after_engine() end
     end,
   })
-
-  -- codediff renders the modified side in the working-tree file's own buffer,
-  -- so without this, review's buffer-local keymaps stay live in any other tab
-  -- that opens the same file. TabLeave fires before the tab switch, so
-  -- nvim_get_current_tabpage() here still reflects the tab being left.
-  vim.api.nvim_create_autocmd("TabLeave", {
-    group = augroup,
-    callback = function()
-      if vim.api.nvim_get_current_tabpage() ~= tabpage then return end
-      M.clear_keymaps()
-    end,
-  })
+  vim.api.nvim_create_autocmd("TabLeave", { group = augroup, callback = M.clear_keymaps })
+  after_engine()
 end
 
 function M.clear_keymaps()
+  pending = nil
   for bufnr in pairs(keymapped_buffers) do
     clear_buffer_keymaps(bufnr)
   end

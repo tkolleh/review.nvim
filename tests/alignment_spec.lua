@@ -1,228 +1,57 @@
-local store = require("review.store")
+local api = vim.api
 local marks = require("review.marks")
-local config = require("review.config")
+local hooks = require("review.hooks")
+local store = require("review.store")
 local helpers = require("tests.helpers")
 
-describe("comment alignment between panes", function()
-  local orig_buf, mod_buf
-  local ns_padding
+describe("independent pane marks", function()
+  local left, right, tab, win, saved_buffers, saved_paths
 
   before_each(function()
     store.clear()
-    config.setup()
-    ns_padding = vim.api.nvim_create_namespace("review_padding")
-
-    local lines = {
-      "local M = {}",
-      "",
-      "function M.hello()",
-      "  print('hello')",
-      "end",
-      "",
-      "function M.world()",
-      "  print('world')",
-      "end",
-      "",
-      "return M",
-    }
-
-    orig_buf = vim.api.nvim_create_buf(false, true)
-    vim.api.nvim_buf_set_lines(orig_buf, 0, -1, false, lines)
-
-    mod_buf = vim.api.nvim_create_buf(false, true)
-    vim.api.nvim_buf_set_lines(mod_buf, 0, -1, false, lines)
-  end)
-
-  after_each(function()
-    for _, buf in ipairs({ orig_buf, mod_buf }) do
-      if vim.api.nvim_buf_is_valid(buf) then
-        vim.api.nvim_buf_delete(buf, { force = true })
-      end
+    tab = api.nvim_get_current_tabpage()
+    left, right = api.nvim_create_buf(false, true), api.nvim_create_buf(false, true)
+    for _, buf in ipairs({ left, right }) do
+      api.nvim_buf_set_lines(buf, 0, -1, false, { "one", "two", "three", "four", "five" })
+    end
+    win = api.nvim_get_current_win()
+    api.nvim_win_set_buf(win, right)
+    saved_buffers, saved_paths = hooks.get_buffers, hooks.get_paths
+    hooks.get_buffers = function(t)
+      assert.equals(tab, t)
+      return left, right
+    end
+    hooks.get_paths = function(t)
+      assert.equals(tab, t)
+      return "before.lua", "after.lua"
     end
   end)
 
-  describe("align_buffers", function()
-    it("adds padding on old side when comment exists only on new side", function()
-      helpers.add(store, "test.lua", 3, "issue", "Fix this", nil, "new")
-
-      marks.render_for_buffer(orig_buf, "old", "test.lua")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      local padding_marks = vim.api.nvim_buf_get_extmarks(orig_buf, ns_padding, 0, -1, { details = true })
-      assert.equals(1, #padding_marks)
-
-      -- Padding should have virt_lines matching the comment box height (1 line text = 3 total)
-      local details = padding_marks[1][4]
-      assert.is_not_nil(details.virt_lines)
-      assert.equals(3, #details.virt_lines)
-    end)
-
-    it("adds padding on new side when comment exists only on old side", function()
-      helpers.add(store, "test.lua", 3, "note", "Old note", nil, "old")
-
-      marks.render_for_buffer(orig_buf, "old", "test.lua")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      local padding_marks = vim.api.nvim_buf_get_extmarks(mod_buf, ns_padding, 0, -1, { details = true })
-      assert.equals(1, #padding_marks)
-
-      local details = padding_marks[1][4]
-      assert.equals(3, #details.virt_lines)
-    end)
-
-    it("adds no padding when no comments exist", function()
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      local orig_padding = vim.api.nvim_buf_get_extmarks(orig_buf, ns_padding, 0, -1, {})
-      local mod_padding = vim.api.nvim_buf_get_extmarks(mod_buf, ns_padding, 0, -1, {})
-      assert.equals(0, #orig_padding)
-      assert.equals(0, #mod_padding)
-    end)
-
-    it("adds no padding when both sides have same-height comments at same line", function()
-      helpers.add(store, "test.lua", 3, "issue", "Old comment", nil, "old")
-      helpers.add(store, "test.lua", 3, "note", "New comment", nil, "new")
-
-      marks.render_for_buffer(orig_buf, "old", "test.lua")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      local orig_padding = vim.api.nvim_buf_get_extmarks(orig_buf, ns_padding, 0, -1, {})
-      local mod_padding = vim.api.nvim_buf_get_extmarks(mod_buf, ns_padding, 0, -1, {})
-      assert.equals(0, #orig_padding)
-      assert.equals(0, #mod_padding)
-    end)
-
-    it("pads the shorter side when comments have different heights", function()
-      -- Multi-line comment on new side (3 text lines = 5 box lines)
-      helpers.add(store, "test.lua", 3, "issue", "Line one\nLine two\nLine three", nil, "new")
-      -- Single-line comment on old side (1 text line = 3 box lines)
-      helpers.add(store, "test.lua", 3, "note", "Short", nil, "old")
-
-      marks.render_for_buffer(orig_buf, "old", "test.lua")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      -- Old side should get 2 lines of padding (5 - 3 = 2)
-      local orig_padding = vim.api.nvim_buf_get_extmarks(orig_buf, ns_padding, 0, -1, { details = true })
-      assert.equals(1, #orig_padding)
-      assert.equals(2, #orig_padding[1][4].virt_lines)
-
-      -- New side should have no padding
-      local mod_padding = vim.api.nvim_buf_get_extmarks(mod_buf, ns_padding, 0, -1, {})
-      assert.equals(0, #mod_padding)
-    end)
-
-    it("pads to match a wrapped comment's actual rendered height", function()
-      -- Attach mod_buf to a narrow window so its long comment wraps
-      -- deterministically; orig_buf stays unattached (falls back to the
-      -- default width, wide enough that nothing there wraps).
-      local win = vim.api.nvim_get_current_win()
-      vim.api.nvim_win_set_buf(win, mod_buf)
-      vim.api.nvim_win_set_width(win, 30)
-
-      local long_text = "This is a long comment that should wrap across several lines "
-        .. "instead of growing the box unbounded past the edge of the window"
-      helpers.add(store, "test.lua", 3, "issue", long_text, nil, "new")
-
-      marks.render_for_buffer(orig_buf, "old", "test.lua")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      local ns_id = vim.api.nvim_create_namespace("review")
-      local comment_marks = vim.api.nvim_buf_get_extmarks(mod_buf, ns_id, 0, -1, { details = true })
-      assert.equals(1, #comment_marks)
-      local actual_box_height = #comment_marks[1][4].virt_lines
-      assert.is_true(actual_box_height > 3, "expected the long comment to actually wrap")
-
-      local orig_padding = vim.api.nvim_buf_get_extmarks(orig_buf, ns_padding, 0, -1, { details = true })
-      assert.equals(1, #orig_padding)
-      assert.equals(actual_box_height, #orig_padding[1][4].virt_lines)
-    end)
-
-    it("handles comments on different lines independently", function()
-      helpers.add(store, "test.lua", 3, "issue", "On new at 3", nil, "new")
-      helpers.add(store, "test.lua", 7, "note", "On old at 7", nil, "old")
-
-      marks.render_for_buffer(orig_buf, "old", "test.lua")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      -- Old side gets padding at line 3 (for new-side comment)
-      local orig_padding = vim.api.nvim_buf_get_extmarks(orig_buf, ns_padding, 0, -1, {})
-      assert.equals(1, #orig_padding)
-
-      -- New side gets padding at line 7 (for old-side comment)
-      local mod_padding = vim.api.nvim_buf_get_extmarks(mod_buf, ns_padding, 0, -1, {})
-      assert.equals(1, #mod_padding)
-    end)
-
-    it("clears old padding before recalculating", function()
-      helpers.add(store, "test.lua", 3, "issue", "Comment", nil, "new")
-
-      marks.render_for_buffer(orig_buf, "old", "test.lua")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      local first_padding = vim.api.nvim_buf_get_extmarks(orig_buf, ns_padding, 0, -1, {})
-      assert.equals(1, #first_padding)
-
-      -- Clear comments and re-align
-      store.clear()
-      marks.render_for_buffer(orig_buf, "old", "test.lua")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      local second_padding = vim.api.nvim_buf_get_extmarks(orig_buf, ns_padding, 0, -1, {})
-      assert.equals(0, #second_padding)
-    end)
-
-    it("does not add padding for file comments (they render on both sides)", function()
-      helpers.add(store, "test.lua", 0, "note", "File-level note")
-
-      marks.render_for_buffer(orig_buf, "old", "test.lua")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-      marks.align_buffers(orig_buf, mod_buf, "test.lua", "test.lua")
-
-      local orig_padding = vim.api.nvim_buf_get_extmarks(orig_buf, ns_padding, 0, -1, {})
-      local mod_padding = vim.api.nvim_buf_get_extmarks(mod_buf, ns_padding, 0, -1, {})
-      assert.equals(0, #orig_padding)
-      assert.equals(0, #mod_padding)
-    end)
+  after_each(function()
+    hooks.get_buffers, hooks.get_paths = saved_buffers, saved_paths
+    for _, buf in ipairs({ left, right }) do api.nvim_buf_delete(buf, { force = true }) end
   end)
 
-  describe("topfill for file comments", function()
-    it("sets topfill on windows displaying the buffer", function()
-      local win = vim.api.nvim_get_current_win()
-      vim.api.nvim_win_set_buf(win, mod_buf)
+  it("renders a left-side comment without adding virtual lines to the right", function()
+    helpers.add(store, "before.lua", 3, "note", "left only", nil, "left")
+    marks.refresh(tab)
+    local rendered = api.nvim_buf_get_extmarks(left, api.nvim_create_namespace("review"), 0, -1, {})
+    assert.equals(1, #rendered)
+    assert.equals(2, rendered[1][2])
+    assert.same({}, api.nvim_buf_get_extmarks(right, -1, 0, -1, {}))
+  end)
 
-      helpers.add(store, "test.lua", 0, "note", "File note")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
+  it("reveals file comments when the first line is visible", function()
+    helpers.add(store, "after.lua", 0, "note", "File note")
+    marks.refresh(tab)
+    assert.equals(3, vim.fn.winsaveview().topfill)
+  end)
 
-      local view = vim.api.nvim_win_call(win, function()
-        return vim.fn.winsaveview()
-      end)
-      -- topfill should be set to the number of virt_lines (3 for a single-line comment)
-      assert.equals(3, view.topfill)
-    end)
-
-    it("does not set topfill when window is scrolled past line 1", function()
-      local win = vim.api.nvim_get_current_win()
-      vim.api.nvim_win_set_buf(win, mod_buf)
-      -- Scroll down
-      vim.api.nvim_win_set_cursor(win, { 5, 0 })
-      vim.cmd("normal! zt")
-
-      helpers.add(store, "test.lua", 0, "note", "File note")
-      marks.render_for_buffer(mod_buf, "new", "test.lua")
-
-      local view = vim.api.nvim_win_call(win, function()
-        return vim.fn.winsaveview()
-      end)
-      -- topfill should not be changed when scrolled past line 1
-      assert.equals(0, view.topfill)
-    end)
+  it("does not scroll back to a file comment above the viewport", function()
+    api.nvim_win_set_cursor(win, { 5, 0 })
+    vim.cmd("normal! zt")
+    helpers.add(store, "after.lua", 0, "note", "File note")
+    marks.refresh(tab)
+    assert.equals(0, vim.fn.winsaveview().topfill)
   end)
 end)

@@ -5,7 +5,6 @@ local config = require("review.config")
 local normalize_path = require("review.utils").normalize_path
 
 local ns_id = vim.api.nvim_create_namespace("review")
-local ns_padding = vim.api.nvim_create_namespace("review_padding")
 
 local MIN_CONTENT_WIDTH = 20
 local DEFAULT_CONTENT_WIDTH = 60
@@ -143,7 +142,7 @@ local function build_comment_box(text, type_name, hl, max_width, author_hl)
 end
 
 ---@param bufnr number
----@param side? "old"|"new"
+---@param side? "left"|"right"
 ---@param file_override? string file path to use directly instead of parsing buffer name
 function M.render_for_buffer(bufnr, side, file_override)
   if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
@@ -159,14 +158,7 @@ function M.render_for_buffer(bufnr, side, file_override)
       return
     end
 
-    if bufname:match("^codediff://") then
-      local path = bufname:match("^codediff://[^/]+/(.+)%?") or bufname:match("^codediff://[^/]+/(.+)$")
-      if path then
-        file = normalize_path(path)
-      end
-    else
-      file = normalize_path(vim.fn.fnamemodify(bufname, ":."))
-    end
+    file = normalize_path(vim.fn.fnamemodify(bufname, ":."))
   end
 
   if not file then
@@ -250,111 +242,19 @@ function M.render_for_buffer(bufnr, side, file_override)
   end
 end
 
----@param comment table
----@param max_width number
----@return number height, number attach_line (0-indexed)
-local function comment_box_height(comment, max_width)
-  local text_lines = vim.split(comment.text, "\n")
-  local rendered_line_count = 0
-  for _, text_line in ipairs(text_lines) do
-    rendered_line_count = rendered_line_count + #wrap_line(text_line, max_width)
-  end
-  local height = rendered_line_count + 2 -- + top and bottom border lines
-  local attach_line
-  if comment.line == 0 then
-    attach_line = 0
-  else
-    attach_line = (comment.line_end or comment.line) - 1
-  end
-  return height, attach_line
-end
-
----@param orig_buf number
----@param mod_buf number
----@param orig_file string|nil
----@param mod_file string|nil
-function M.align_buffers(orig_buf, mod_buf, orig_file, mod_file)
-  if orig_buf and vim.api.nvim_buf_is_valid(orig_buf) then
-    vim.api.nvim_buf_clear_namespace(orig_buf, ns_padding, 0, -1)
-  end
-  if mod_buf and vim.api.nvim_buf_is_valid(mod_buf) then
-    vim.api.nvim_buf_clear_namespace(mod_buf, ns_padding, 0, -1)
-  end
-
-  if not orig_buf or not mod_buf
-    or not vim.api.nvim_buf_is_valid(orig_buf)
-    or not vim.api.nvim_buf_is_valid(mod_buf)
-    or (not orig_file and not mod_file) then
-    return
-  end
-
-  -- Skip file comments (line 0): they render identically on both sides, so
-  -- they never cause a height mismatch that needs padding
-  local function build_height_map(bufnr, file, side)
-    if not file then return {} end
-    local max_width = window_content_width(bufnr)
-    local map = {}
-    for _, comment in ipairs(store.get_for_file(file, side)) do
-      if comment.line ~= 0 and (comment.side or "new") == side then
-        local height, attach_line = comment_box_height(comment, max_width)
-        map[attach_line] = (map[attach_line] or 0) + height
-      end
-    end
-    return map
-  end
-
-  local old_map = build_height_map(orig_buf, orig_file, "old")
-  local new_map = build_height_map(mod_buf, mod_file, "new")
-
-  local all_lines = {}
-  for line in pairs(old_map) do all_lines[line] = true end
-  for line in pairs(new_map) do all_lines[line] = true end
-
-  for line in pairs(all_lines) do
-    local old_h = old_map[line] or 0
-    local new_h = new_map[line] or 0
-    local diff = old_h - new_h
-
-    if diff ~= 0 then
-      local target_buf = diff > 0 and mod_buf or orig_buf
-      local pad_count = math.abs(diff)
-      local padding = {}
-      for _ = 1, pad_count do
-        table.insert(padding, { { "", "Normal" } })
-      end
-      pcall(vim.api.nvim_buf_set_extmark, target_buf, ns_padding, line, 0, {
-        virt_lines = padding,
-        virt_lines_above = false,
-      })
-    end
-  end
-end
-
-function M.refresh()
-  local ok, hooks = pcall(require, "review.hooks")
-  if not ok then
-    return
-  end
-
-  local orig_buf, mod_buf = hooks.get_buffers()
-  local orig_path, mod_path = hooks.get_paths()
-  if orig_buf then
-    M.render_for_buffer(orig_buf, "old", orig_path)
-  end
-  if mod_buf then
-    M.render_for_buffer(mod_buf, "new", mod_path)
-  end
-
-  if orig_buf and mod_buf and (orig_path or mod_path) then
-    M.align_buffers(orig_buf, mod_buf, orig_path, mod_path)
-  end
+---@param tabpage? number
+function M.refresh(tabpage)
+  local hooks = require("review.hooks")
+  local left, right = hooks.get_buffers(tabpage)
+  local left_path, right_path = hooks.get_paths(tabpage)
+  if left then M.render_for_buffer(left, "left", left_path) end
+  if right then M.render_for_buffer(right, "right", right_path) end
 end
 
 function M.clear_all()
   for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_valid(bufnr) then
       vim.api.nvim_buf_clear_namespace(bufnr, ns_id, 0, -1)
-      vim.api.nvim_buf_clear_namespace(bufnr, ns_padding, 0, -1)
     end
   end
 end

@@ -17,6 +17,7 @@ end
 
 ---@param initial_type? "note"|"suggestion"|"issue"|"praise"
 function M.add_at_cursor(initial_type)
+  local tabpage = vim.api.nvim_get_current_tabpage()
   local file, line, side = hooks.get_cursor_position()
   if not file or not line then
     notify("Could not determine cursor position", vim.log.levels.WARN)
@@ -30,7 +31,7 @@ function M.add_at_cursor(initial_type)
           notify(string.format("Failed to add comment: %s", err), vim.log.levels.ERROR)
           return
         end
-        marks.refresh()
+        marks.refresh(tabpage)
         notify(string.format("Added %s comment", comment_type), vim.log.levels.INFO)
       end)
     end
@@ -44,6 +45,7 @@ end
 
 ---@param initial_type? "note"|"suggestion"|"issue"|"praise"
 function M.file_comment(initial_type)
+  local tabpage = vim.api.nvim_get_current_tabpage()
   local file = hooks.get_cursor_position()
   if not file then
     notify("Could not determine file", vim.log.levels.WARN)
@@ -59,7 +61,7 @@ function M.file_comment(initial_type)
             notify(string.format("Failed to update file comment: %s", err or "not found"), vim.log.levels.ERROR)
             return
           end
-          marks.refresh()
+          marks.refresh(tabpage)
           notify("File comment updated", vim.log.levels.INFO)
         end)
       end
@@ -72,7 +74,7 @@ function M.file_comment(initial_type)
             notify(string.format("Failed to add file comment: %s", err), vim.log.levels.ERROR)
             return
           end
-          marks.refresh()
+          marks.refresh(tabpage)
           notify(string.format("Added %s file comment", comment_type), vim.log.levels.INFO)
         end)
       end
@@ -82,6 +84,7 @@ end
 
 ---@param initial_type? "note"|"suggestion"|"issue"|"praise"
 function M.add_for_range(initial_type)
+  local tabpage = vim.api.nvim_get_current_tabpage()
   local file, start_line, end_line, side = hooks.get_visual_range()
   if not file or not start_line or not end_line then
     notify("Could not determine visual selection", vim.log.levels.WARN)
@@ -95,7 +98,7 @@ function M.add_for_range(initial_type)
           notify(string.format("Failed to add comment: %s", err), vim.log.levels.ERROR)
           return
         end
-        marks.refresh()
+        marks.refresh(tabpage)
         notify(string.format("Added %s comment", comment_type), vim.log.levels.INFO)
       end)
     end
@@ -143,6 +146,7 @@ local function resolve_target_comment(file, line, callback)
 end
 
 function M.edit_at_cursor()
+  local tabpage = vim.api.nvim_get_current_tabpage()
   local file, line = hooks.get_cursor_position()
   if not file or not line then
     notify("Could not determine cursor position", vim.log.levels.WARN)
@@ -161,7 +165,7 @@ function M.edit_at_cursor()
             )
             return
           end
-          marks.refresh()
+          marks.refresh(tabpage)
           notify("Comment updated", vim.log.levels.INFO)
         end)
       end
@@ -170,6 +174,7 @@ function M.edit_at_cursor()
 end
 
 function M.delete_at_cursor()
+  local tabpage = vim.api.nvim_get_current_tabpage()
   local file, line = hooks.get_cursor_position()
   if not file or not line then
     notify("Could not determine cursor position", vim.log.levels.WARN)
@@ -190,7 +195,7 @@ function M.delete_at_cursor()
             )
             return
           end
-          marks.refresh()
+          marks.refresh(tabpage)
           notify("Comment deleted", vim.log.levels.INFO)
         end)
       end
@@ -242,16 +247,16 @@ function M.list()
     return
   end
 
+  local tabpage = hooks.get_current_tabpage() or vim.api.nvim_get_current_tabpage()
   local items = {}
   for _, comment in ipairs(all_comments) do
     local type_info = config.comment_types[comment.type]
     local icon = type_info and type_info.icon or "●"
     local name = type_info and type_info.name or comment.type
     local location
-    local is_old = (comment.side or "new") == "old"
     if comment.line == 0 then
       location = comment.file
-    elseif is_old then
+    elseif comment.side == "left" then
       if comment.line_end and comment.line_end ~= comment.line then
         location = string.format("%s:~%d-~%d", comment.file, comment.line, comment.line_end)
       else
@@ -278,39 +283,28 @@ function M.list()
 
     local comment = choice.comment
 
-    -- codediff.ui.explorer is optional; navigation is best-effort and
-    -- silently no-ops if the explorer pane isn't open
-    local ok, lifecycle = pcall(require, "codediff.ui.lifecycle")
-    if ok then
-      local tabpage = hooks.get_current_tabpage()
-      if tabpage then
-        -- codediff.nvim v2.67.2 (commit b263f54) renamed get_explorer() to
-        -- get_panel_view(); fall back for versions before that rename.
-        local explorer
-        if lifecycle.get_panel_name(tabpage) == "explorer" then
-          if lifecycle.get_panel_view then
-            explorer = lifecycle.get_panel_view(tabpage)
-          elseif lifecycle.get_explorer then
-            explorer = lifecycle.get_explorer(tabpage)
-          end
-        end
-        if explorer then
-          local explorer_mod = require("codediff.ui.explorer")
-          for i, node in ipairs(explorer.tree:get_nodes()) do
-            if node.path == comment.file then
-              explorer_mod.select_node(explorer, node)
-              break
-            end
-          end
-        end
-      end
+    local diff = require("review.diff")
+    if not vim.api.nvim_tabpage_is_valid(tabpage) or not diff.jump_to_file(tabpage, comment.file) then
+      return
     end
 
-    -- Defer so the cursor move happens after explorer navigation settles
-    vim.defer_fn(function()
-      local target_line = comment.line == 0 and 1 or comment.line
-      pcall(vim.api.nvim_win_set_cursor, 0, { target_line, 0 })
-    end, 100)
+    -- Jumping can replace both pane buffers. Look them up in the originating tab.
+    local left, right = diff.get_buffers(tabpage)
+    local target = right
+    if comment.line == 0 then
+      local left_path, right_path = diff.get_paths(tabpage)
+      if left_path == comment.file and right_path ~= comment.file then target = left end
+    elseif comment.side == "left" then
+      target = left
+    end
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tabpage)) do
+      if vim.api.nvim_win_get_buf(win) == target and vim.api.nvim_win_get_config(win).relative == "" then
+        vim.api.nvim_set_current_win(win)
+        local line = math.min(math.max(1, comment.line), vim.api.nvim_buf_line_count(target))
+        vim.api.nvim_win_set_cursor(win, { line, 0 })
+        return
+      end
+    end
   end)
 end
 

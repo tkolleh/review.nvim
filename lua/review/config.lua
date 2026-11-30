@@ -47,7 +47,7 @@ M.defaults = {
     prev_comment = "[n",
     -- Common actions
     list_comments = "c",
-    export_clipboard = "C",
+    export_clipboard = "X",
     send_sidekick = "S",
     clear_comments = "<C-r>",
     close = "q",

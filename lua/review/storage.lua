@@ -6,13 +6,11 @@ local duckdb = require("review.duckdb")
 -- dir; sharing the real XDG path would hit DuckDB's single-writer lock.
 local data_dir = os.getenv("REVIEW_NVIM_TEST_DATA_DIR") or (vim.fn.stdpath("data") .. "/review")
 
--- Filename-safe keys resolved once in set_revisions, so a checkout mid-session
--- can't send later writes to a different file than the earlier loads.
----@type {key1: string, key2: string}|nil
-local current_revisions = nil
+-- A review tab retains its resolved scope even if HEAD or cwd changes.
+local active_scope
 
 function M.clear_revisions()
-  current_revisions = nil
+  active_scope = nil
 end
 
 ---@return string|nil
@@ -101,29 +99,34 @@ local function rev_key(rev, is_tip)
   return (base:gsub("[^%w%-_]", "_"))
 end
 
+local function branch_scope()
+  return { scope = "branch", project_root = get_git_root(), branch_name = get_git_branch() }
+end
+
+---Capture a tab's database identity once. Calling the returned function
+---selects it without consulting the current checkout again.
+function M.capture_scope(rev1, rev2)
+  local scope
+  if rev1 and rev2 then
+    scope = { scope = "revision_range", project_root = get_git_root(), rev1 = rev_key(rev1, false), rev2 = rev_key(rev2, true) }
+  else
+    scope = branch_scope()
+  end
+  return function() active_scope = scope end
+end
+
 function M.set_revisions(rev1, rev2)
-  current_revisions = (rev1 and rev2) and { key1 = rev_key(rev1, false), key2 = rev_key(rev2, true) } or nil
+  if rev1 and rev2 then
+    M.capture_scope(rev1, rev2)()
+  else
+    M.clear_revisions()
+  end
 end
 
 ---@return table
 function M.current_session()
   local now = os.time()
-  local session = {
-    project_root = get_git_root(),
-    created_at = now,
-    updated_at = now,
-  }
-
-  if current_revisions then
-    session.scope = "revision_range"
-    session.rev1 = current_revisions.key1
-    session.rev2 = current_revisions.key2
-  else
-    session.scope = "branch"
-    session.branch_name = get_git_branch()
-  end
-
-  return session
+  return vim.tbl_extend("force", active_scope or branch_scope(), { created_at = now, updated_at = now })
 end
 
 ---@param _session table
@@ -148,7 +151,8 @@ end
 
 ---@return string|nil
 function M.get_storage_path()
-  local git_root = get_git_root()
+  local scope = active_scope or branch_scope()
+  local git_root = scope.project_root
   if not git_root then
     return nil
   end
@@ -158,11 +162,11 @@ function M.get_storage_path()
   -- pcall since mkdir errors if the directory already exists
   pcall(vim.fn.mkdir, data_dir, "p")
 
-  if current_revisions then
-    return string.format("%s/%s-%s_%s.duckdb", data_dir, project_hash, current_revisions.key1, current_revisions.key2)
+  if scope.scope == "revision_range" then
+    return string.format("%s/%s-%s_%s.duckdb", data_dir, project_hash, scope.rev1, scope.rev2)
   end
 
-  local branch = get_git_branch()
+  local branch = scope.branch_name
   if not branch then
     return nil
   end
@@ -229,7 +233,7 @@ CREATE TABLE IF NOT EXISTS review_comments (
     file_path       VARCHAR,
     line_start      INTEGER,
     line_end        INTEGER,
-    side            VARCHAR CHECK (side IN ('old', 'new')),
+    side            VARCHAR CHECK (side IN ('left', 'right')),
     comment_type    VARCHAR NOT NULL CHECK (comment_type IN ('note', 'suggestion', 'issue', 'praise')),
     content         VARCHAR NOT NULL,
     author          VARCHAR NOT NULL DEFAULT 'user',
@@ -265,107 +269,20 @@ function M.ensure_schema(db_path, callback)
   end)
 end
 
-local EXPIRY_SECONDS = 7 * 24 * 60 * 60
-
 M.config = {
-  session_retention_seconds = EXPIRY_SECONDS,
   write_contention_max_retries = 3,
   write_contention_backoff_ms = 50,
 }
 
--- Sweeps *.duckdb files older than the retention window, using file mtime
--- rather than tracking session activity -- simple and good enough since
--- storage files are disposable per-branch caches, not durable records.
----@return number removed count of files removed
-function M.cleanup_expired_now()
-  local files = vim.fn.glob(data_dir .. "/*.duckdb", false, true)
-  local now = os.time()
-  local removed = 0
-  for _, filepath in ipairs(files) do
-    local mtime = vim.fn.getftime(filepath)
-    if mtime > 0 and (now - mtime) > M.config.session_retention_seconds then
-      os.remove(filepath)
-      schema_ready[filepath] = nil
-      removed = removed + 1
-    end
-  end
-  return removed
-end
-
--- Row-level counterpart to cleanup_expired_now: hard-deletes comments
--- store.lua's M.clear_comments soft-deleted (stamped deleted_at) more than
--- session_retention_seconds ago, across every known storage file. Files
--- cleanup_expired_now already removed above are simply absent from this
--- glob re-run, so there's no wasted work sweeping a file about to be gone.
----@param callback fun(removed: number) total rows hard-deleted, across all files
-function M.hard_delete_expired_comments_now(callback)
-  local files = vim.fn.glob(data_dir .. "/*.duckdb", false, true)
-  if #files == 0 then
-    callback(0)
-    return
-  end
-
-  local sql = string.format(
-    "DELETE FROM review_comments WHERE deleted_at IS NOT NULL AND deleted_at <= now() - INTERVAL '%d seconds' RETURNING id;",
-    M.config.session_retention_seconds
-  )
-
-  local remaining = #files
-  local total = 0
-  for _, filepath in ipairs(files) do
-    duckdb.query(filepath, sql, nil, function(ok, result)
-      if ok and result then
-        total = total + #result
-      end
-      remaining = remaining - 1
-      if remaining == 0 then
-        callback(total)
-      end
-    end)
-  end
-end
-
-local cleanup_done = false
-
--- Wires both retention sweeps together, deferred so it never delays
--- startup. Neither sweep was reachable before this (cleanup_expired_now had
--- no caller anywhere in the plugin -- a dormant bug, not a deliberate
--- opt-in), so this is a real behavioural change: existing storage files
--- already past the retention window get swept on first load after
--- upgrading. Notifying what was removed keeps that from being silent.
-function M.cleanup_expired()
-  if cleanup_done then
-    return
-  end
-  cleanup_done = true
-
-  vim.defer_fn(function()
-    local removed_sessions = M.cleanup_expired_now()
-    M.hard_delete_expired_comments_now(function(removed_comments)
-      local parts = {}
-      if removed_sessions > 0 then
-        table.insert(parts, string.format("%d expired session(s)", removed_sessions))
-      end
-      if removed_comments > 0 then
-        table.insert(parts, string.format("%d expired comment(s)", removed_comments))
-      end
-      if #parts > 0 then
-        vim.notify(
-          "review.nvim: removed " .. table.concat(parts, ", "),
-          vim.log.levels.INFO,
-          { title = "review.nvim" }
-        )
-      end
-    end)
-  end, 0)
-end
-
+---@return boolean ok, string|nil err
 function M.clear()
   local path = M.get_storage_path()
-  if path then
-    os.remove(path)
-    schema_ready[path] = nil
-  end
+  if not path then return false, "No storage path for this review" end
+
+  local ok, err = vim.uv.fs_unlink(path)
+  if not ok then return false, err end
+  schema_ready[path] = nil
+  return true
 end
 
 return M

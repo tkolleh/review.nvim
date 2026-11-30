@@ -1,4 +1,5 @@
 local review = require("review")
+local diff = require("review.diff")
 
 local function git(dir, ...)
   local out = vim.system({
@@ -76,6 +77,47 @@ describe("review merge-base", function()
     end)
   end)
 
+  describe("review openers", function()
+    local store = require("review.store")
+    local storage = require("review.storage")
+    local original, calls
+
+    before_each(function()
+      original = { diff.available, diff.open_worktree, diff.open_commit, diff.open_range, diff.get_session, store.sync_from_storage }
+      calls = {}
+      diff.available = function() return true end
+      for _, method in ipairs({ "open_worktree", "open_commit", "open_range" }) do
+        diff[method] = function(...)
+          table.insert(calls, { method, ... })
+          return true
+        end
+      end
+      store.sync_from_storage = function(cb) cb(true) end
+    end)
+    after_each(function()
+      diff.available, diff.open_worktree, diff.open_commit, diff.open_range, diff.get_session, store.sync_from_storage = unpack(original)
+      storage.clear_revisions()
+    end)
+
+    it("dispatches worktree, single commit and direct range to distinct adapter openers", function()
+      commit(repo, "initial")
+      commit(repo, "second")
+      review.open()
+      review.open_commits("HEAD")
+      review.open_commits("main", "HEAD")
+      assert.are.same({ { "open_worktree" }, { "open_commit", "HEAD" }, { "open_range", "main", "HEAD" } }, calls)
+    end)
+
+    it("releases the requested storage scope when the adapter declines the open", function()
+      commit(repo, "initial")
+      local branch_path = storage.get_storage_path()
+      diff.open_range = function() return false end
+      diff.get_session = function() return nil end
+      review.open_commits("main", "HEAD")
+      assert.equals(branch_path, storage.get_storage_path())
+    end)
+  end)
+
   describe("open_merge_base", function()
     local orig_resolve, orig_notify, notified
 
@@ -119,7 +161,7 @@ describe("review merge-base", function()
       assert.are.same({ "origin/main", "HEAD" }, seen)
     end)
 
-    it("opens codediff on the merge-base SHA and scopes storage to it", function()
+    it("requests a merge-base comparison on the fork SHA and scopes storage to it", function()
       review.resolve_merge_base = orig_resolve
       local storage = require("review.storage")
       local fork = commit(repo, "fork")
@@ -129,27 +171,22 @@ describe("review merge-base", function()
       commit(repo, "theirs")
       git(repo, "checkout", "-q", "topic")
 
-      package.preload["codediff"] = function() return {} end
-      local issued = {}
-      local orig_cmd = vim.cmd
-      vim.cmd = function(c)
-        if type(c) == "string" and c:match("^CodeDiff") then
-          table.insert(issued, c)
-          return
-        end
-        return orig_cmd(c)
+      local available, open = diff.available, diff.open_merge_base
+      local issued
+      diff.available = function() return true end
+      diff.open_merge_base = function(base, target)
+        issued = { base, target }
+        return true
       end
 
       review.open_merge_base("main")
-      vim.wait(5000, function() return #issued > 0 end, 50)
+      vim.wait(5000, function() return issued ~= nil end, 50)
 
-      vim.cmd = orig_cmd
-      package.preload["codediff"] = nil
-      package.loaded["codediff"] = nil
+      diff.available, diff.open_merge_base = available, open
       local path = storage.get_storage_path()
       storage.clear_revisions()
 
-      assert.are.same({ "CodeDiff " .. fork .. " HEAD" }, issued)
+      assert.are.same({ fork, "HEAD" }, issued)
       assert.truthy(path:match("%-" .. fork:sub(1, 8) .. "_topic%.duckdb$"))
     end)
 

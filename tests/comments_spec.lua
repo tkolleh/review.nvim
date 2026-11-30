@@ -65,7 +65,7 @@ describe("review.comments", function()
         duckdb.query(
           path,
           "INSERT INTO review_comments (comment_scope, file_path, line_start, side, comment_type, content, author) "
-            .. "VALUES ('line', 'src/main.lua', 10, 'new', 'note', 'from another writer', 'other-agent') RETURNING id;",
+            .. "VALUES ('line', 'src/main.lua', 10, 'right', 'note', 'from another writer', 'other-agent') RETURNING id;",
           nil,
           done
         )
@@ -85,19 +85,23 @@ describe("review.comments", function()
   describe("file_comment", function()
     local hooks = require("review.hooks")
     local popup = require("review.popup")
-    local original_get_cursor_position, original_popup_open
+    local marks = require("review.marks")
+    local original_get_cursor_position, original_popup_open, original_refresh
 
     before_each(function()
       original_get_cursor_position = hooks.get_cursor_position
       original_popup_open = popup.open
+      original_refresh = marks.refresh
+      marks.refresh = function() end -- no diff panes in this authoring test
       hooks.get_cursor_position = function()
-        return "src/main.lua", 1, "new"
+        return "src/main.lua", 1, "right"
       end
     end)
 
     after_each(function()
       hooks.get_cursor_position = original_get_cursor_position
       popup.open = original_popup_open
+      marks.refresh = original_refresh
     end)
 
     -- IndependentWritersDoNotCollide's NoClobber guarantee

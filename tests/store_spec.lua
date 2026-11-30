@@ -146,64 +146,64 @@ describe("review.store", function()
 
   describe("side awareness", function()
     it("stores side field on add", function()
-      local c = add("file.lua", 10, "note", "old side", nil, "old")
-      assert.equals("old", c.side)
+      local c = add("file.lua", 10, "note", "left side", nil, "left")
+      assert.equals("left", c.side)
     end)
 
-    it("defaults side to new", function()
+    it("defaults side to right", function()
       local c = add("file.lua", 10, "note", "no side")
-      assert.equals("new", c.side)
+      assert.equals("right", c.side)
     end)
 
     it("get_at_line filters by side", function()
-      add("file.lua", 10, "note", "old comment", nil, "old")
-      add("file.lua", 10, "issue", "new comment", nil, "new")
+      add("file.lua", 10, "note", "left comment", nil, "left")
+      add("file.lua", 10, "issue", "right comment", nil, "right")
 
-      local old = store.get_at_line("file.lua", 10, "old")
-      assert.is_not_nil(old)
-      assert.equals("old comment", old.text)
+      local left = store.get_at_line("file.lua", 10, "left")
+      assert.is_not_nil(left)
+      assert.equals("left comment", left.text)
 
-      local new = store.get_at_line("file.lua", 10, "new")
-      assert.is_not_nil(new)
-      assert.equals("new comment", new.text)
+      local right = store.get_at_line("file.lua", 10, "right")
+      assert.is_not_nil(right)
+      assert.equals("right comment", right.text)
     end)
 
     it("get_at_line without side returns first match", function()
-      add("file.lua", 10, "note", "old comment", nil, "old")
+      add("file.lua", 10, "note", "left comment", nil, "left")
       local c = store.get_at_line("file.lua", 10)
       assert.is_not_nil(c)
-      assert.equals("old comment", c.text)
+      assert.equals("left comment", c.text)
     end)
 
     it("get_overlapping filters by side", function()
-      add("file.lua", 5, "note", "old range", 15, "old")
-      add("file.lua", 5, "issue", "new range", 15, "new")
+      add("file.lua", 5, "note", "left range", 15, "left")
+      add("file.lua", 5, "issue", "right range", 15, "right")
 
-      local old = store.get_overlapping("file.lua", 8, 12, "old")
-      assert.is_not_nil(old)
-      assert.equals("old range", old.text)
+      local left = store.get_overlapping("file.lua", 8, 12, "left")
+      assert.is_not_nil(left)
+      assert.equals("left range", left.text)
 
-      local new = store.get_overlapping("file.lua", 8, 12, "new")
-      assert.is_not_nil(new)
-      assert.equals("new range", new.text)
+      local right = store.get_overlapping("file.lua", 8, 12, "right")
+      assert.is_not_nil(right)
+      assert.equals("right range", right.text)
     end)
 
     it("get_for_file filters by side", function()
-      add("file.lua", 5, "note", "old", nil, "old")
-      add("file.lua", 10, "issue", "new", nil, "new")
+      add("file.lua", 5, "note", "left", nil, "left")
+      add("file.lua", 10, "issue", "right", nil, "right")
 
-      local old_comments = store.get_for_file("file.lua", "old")
-      assert.equals(1, #old_comments)
-      assert.equals("old", old_comments[1].text)
+      local left_comments = store.get_for_file("file.lua", "left")
+      assert.equals(1, #left_comments)
+      assert.equals("left", left_comments[1].text)
 
-      local new_comments = store.get_for_file("file.lua", "new")
-      assert.equals(1, #new_comments)
-      assert.equals("new", new_comments[1].text)
+      local right_comments = store.get_for_file("file.lua", "right")
+      assert.equals(1, #right_comments)
+      assert.equals("right", right_comments[1].text)
     end)
 
     it("get_for_file without side returns all", function()
-      add("file.lua", 5, "note", "old", nil, "old")
-      add("file.lua", 10, "issue", "new", nil, "new")
+      add("file.lua", 5, "note", "left", nil, "left")
+      add("file.lua", 10, "issue", "right", nil, "right")
 
       local all = store.get_for_file("file.lua")
       assert.equals(2, #all)
@@ -211,25 +211,25 @@ describe("review.store", function()
 
     it("get_for_file with side includes file-level comments", function()
       add("file.lua", 0, "note", "file comment")
-      add("file.lua", 10, "issue", "new side", nil, "new")
-      add("file.lua", 10, "note", "old side", nil, "old")
+      add("file.lua", 10, "issue", "right side", nil, "right")
+      add("file.lua", 10, "note", "left side", nil, "left")
 
-      local old_comments = store.get_for_file("file.lua", "old")
-      assert.equals(2, #old_comments)
+      local left_comments = store.get_for_file("file.lua", "left")
+      assert.equals(2, #left_comments)
 
-      local new_comments = store.get_for_file("file.lua", "new")
-      assert.equals(2, #new_comments)
+      local right_comments = store.get_for_file("file.lua", "right")
+      assert.equals(2, #right_comments)
     end)
 
     it("comments on different sides at same line don't conflict", function()
-      add("file.lua", 10, "note", "old note", nil, "old")
-      add("file.lua", 10, "issue", "new issue", nil, "new")
+      add("file.lua", 10, "note", "left note", nil, "left")
+      add("file.lua", 10, "issue", "right issue", nil, "right")
 
-      local old = store.get_at_line("file.lua", 10, "old")
-      local new = store.get_at_line("file.lua", 10, "new")
-      assert.is_not_nil(old)
-      assert.is_not_nil(new)
-      assert.are_not.equal(old.text, new.text)
+      local left = store.get_at_line("file.lua", 10, "left")
+      local right = store.get_at_line("file.lua", 10, "right")
+      assert.is_not_nil(left)
+      assert.is_not_nil(right)
+      assert.are_not.equal(left.text, right.text)
     end)
   end)
 
@@ -240,7 +240,7 @@ describe("review.store", function()
   -- Obligation ids reference `allium plan specs/review-storage.allium`.
   describe("author field (entity-fields.Comment, when-presence.Comment.*)", function()
     it("stores an explicit author on add", function()
-      local c = add("file.lua", 10, "issue", "text", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "issue", "text", nil, "right", "tkolleh")
       assert.equals("tkolleh", c.author)
     end)
 
@@ -256,8 +256,8 @@ describe("review.store", function()
   -- SS2a; specs/review-storage.allium IndependentWritersDoNotCollide).
   describe("multiple comments per line, multiple authors (independent writers)", function()
     it("allows a second author's comment at an already-commented line", function()
-      local first = add("file.lua", 42, "issue", "Missing nil check", nil, "new", "tkolleh")
-      local second = add("file.lua", 42, "suggestion", "Extract a helper", nil, "new", "claude-agent")
+      local first = add("file.lua", 42, "issue", "Missing nil check", nil, "right", "tkolleh")
+      local second = add("file.lua", 42, "suggestion", "Extract a helper", nil, "right", "claude-agent")
 
       assert.are_not.equal(first.id, second.id)
       local at_line = store.get_all_at_line("file.lua", 42)
@@ -265,8 +265,8 @@ describe("review.store", function()
     end)
 
     it("preserves both authors' comments independently, in submission order", function()
-      add("file.lua", 42, "issue", "first", nil, "new", "tkolleh")
-      add("file.lua", 42, "suggestion", "second", nil, "new", "claude-agent")
+      add("file.lua", 42, "issue", "first", nil, "right", "tkolleh")
+      add("file.lua", 42, "suggestion", "second", nil, "right", "claude-agent")
 
       local at_line = store.get_all_at_line("file.lua", 42)
       assert.equals("tkolleh", at_line[1].author)
@@ -274,8 +274,8 @@ describe("review.store", function()
     end)
 
     it("does not let a second author's submission alter the first author's comment", function()
-      local first = add("file.lua", 42, "issue", "first", nil, "new", "tkolleh")
-      add("file.lua", 42, "suggestion", "second", nil, "new", "claude-agent")
+      local first = add("file.lua", 42, "issue", "first", nil, "right", "tkolleh")
+      add("file.lua", 42, "suggestion", "second", nil, "right", "claude-agent")
 
       local reloaded = store.get(first.id)
       assert.equals("first", reloaded.text)
@@ -288,7 +288,7 @@ describe("review.store", function()
   -- modification rather than silently applying or blindly overwriting it.
   describe("optimistic-concurrency edit (CommentModificationsDoNotRace)", function()
     it("applies the edit when expected_prior_content matches", function()
-      local c = add("file.lua", 10, "issue", "Original", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "issue", "Original", nil, "right", "tkolleh")
       local ok = await(function(done)
         store.update(c.id, "Original", "Updated", nil, done)
       end)
@@ -298,7 +298,7 @@ describe("review.store", function()
     end)
 
     it("updates the type when new_type is provided", function()
-      local c = add("file.lua", 10, "issue", "Original", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "issue", "Original", nil, "right", "tkolleh")
       await(function(done)
         store.update(c.id, "Original", "Updated", "suggestion", done)
       end)
@@ -307,7 +307,7 @@ describe("review.store", function()
     end)
 
     it("rejects the edit when expected_prior_content is stale", function()
-      local c = add("file.lua", 10, "issue", "Original", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "issue", "Original", nil, "right", "tkolleh")
       -- Simulate another writer's edit landing first.
       await(function(done)
         store.update(c.id, "Original", "Changed by someone else", nil, done)
@@ -332,7 +332,7 @@ describe("review.store", function()
     -- Q12/CommentModificationsDoNotRace's added guard: a comment cleared via
     -- store.clear_comments looks gone to every code path, not just reads.
     it("rejects an edit against an already-cleared comment", function()
-      local c = add("file.lua", 10, "issue", "Original", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "issue", "Original", nil, "right", "tkolleh")
       await(function(done)
         store.clear_comments(done)
       end)
@@ -347,7 +347,7 @@ describe("review.store", function()
 
   describe("optimistic-concurrency delete (DeletingComment)", function()
     it("deletes when expected_prior_content matches", function()
-      local c = add("file.lua", 10, "issue", "Delete me", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "issue", "Delete me", nil, "right", "tkolleh")
       local ok = await(function(done)
         store.delete(c.id, "Delete me", done)
       end)
@@ -357,7 +357,7 @@ describe("review.store", function()
     end)
 
     it("rejects the delete when expected_prior_content is stale", function()
-      local c = add("file.lua", 10, "issue", "Original", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "issue", "Original", nil, "right", "tkolleh")
       await(function(done)
         store.update(c.id, "Original", "Changed by someone else", nil, done)
       end)
@@ -381,7 +381,7 @@ describe("review.store", function()
     -- Q12/DeletingComment's added guard: a comment cleared via
     -- store.clear_comments looks gone to every code path, not just reads.
     it("rejects a delete against an already-cleared comment", function()
-      local c = add("file.lua", 10, "issue", "Delete me", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "issue", "Delete me", nil, "right", "tkolleh")
       await(function(done)
         store.clear_comments(done)
       end)
@@ -399,7 +399,7 @@ describe("review.store", function()
   -- already-resolved comment is rejected (requires clause fails).
   describe("resolving a comment (ResolvingComment)", function()
     it("marks a submitted comment resolved", function()
-      local c = add("file.lua", 10, "note", "text", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "note", "text", nil, "right", "tkolleh")
       assert.equals("submitted", c.lifecycle_state)
 
       local ok = await(function(done)
@@ -411,7 +411,7 @@ describe("review.store", function()
     end)
 
     it("rejects resolving an already-resolved comment", function()
-      local c = add("file.lua", 10, "note", "text", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "note", "text", nil, "right", "tkolleh")
       await(function(done)
         store.resolve(c.id, done)
       end)
@@ -433,7 +433,7 @@ describe("review.store", function()
     -- Q12/ResolvingComment's added guard: a comment cleared via
     -- store.clear_comments looks gone to every code path, not just reads.
     it("rejects resolving an already-cleared comment", function()
-      local c = add("file.lua", 10, "note", "text", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "note", "text", nil, "right", "tkolleh")
       await(function(done)
         store.clear_comments(done)
       end)
@@ -452,7 +452,7 @@ describe("review.store", function()
   -- duckdb-storage-backend.md SS2a's edit/delete disambiguation question).
   describe("selecting among ambiguous comments at one location", function()
     it("targets the sole comment when only one exists at the location", function()
-      local c = add("file.lua", 42, "issue", "only one", nil, "new", "tkolleh")
+      local c = add("file.lua", 42, "issue", "only one", nil, "right", "tkolleh")
       local selected, needs_explicit = store.select_ambiguous_comment("file.lua", 42, "tkolleh")
 
       assert.equals(c.id, selected.id)
@@ -460,8 +460,8 @@ describe("review.store", function()
     end)
 
     it("auto-targets the acting author's own comment when others exist too", function()
-      local mine = add("file.lua", 42, "issue", "mine", nil, "new", "tkolleh")
-      add("file.lua", 42, "suggestion", "theirs", nil, "new", "claude-agent")
+      local mine = add("file.lua", 42, "issue", "mine", nil, "right", "tkolleh")
+      add("file.lua", 42, "suggestion", "theirs", nil, "right", "claude-agent")
 
       local selected, needs_explicit = store.select_ambiguous_comment("file.lua", 42, "tkolleh")
 
@@ -470,7 +470,7 @@ describe("review.store", function()
     end)
 
     it("requires an explicit reference when the author has no comment there", function()
-      add("file.lua", 42, "suggestion", "theirs", nil, "new", "claude-agent")
+      add("file.lua", 42, "suggestion", "theirs", nil, "right", "claude-agent")
 
       local selected, needs_explicit = store.select_ambiguous_comment("file.lua", 42, "tkolleh")
 
@@ -479,8 +479,8 @@ describe("review.store", function()
     end)
 
     it("requires an explicit reference when the author has more than one comment there", function()
-      add("file.lua", 42, "issue", "first", nil, "new", "tkolleh")
-      add("file.lua", 42, "note", "second", nil, "new", "tkolleh")
+      add("file.lua", 42, "issue", "first", nil, "right", "tkolleh")
+      add("file.lua", 42, "note", "second", nil, "right", "tkolleh")
 
       local selected, needs_explicit = store.select_ambiguous_comment("file.lua", 42, "tkolleh")
 
@@ -560,7 +560,7 @@ describe("review.store", function()
       -- on before store.update/store.delete are ever called -- see
       -- SelectingAmbiguousComment above. A writer is never handed a
       -- selection that resolves to another author's comment.
-      add("file.lua", 10, "issue", "theirs", nil, "new", "someone-else")
+      add("file.lua", 10, "issue", "theirs", nil, "right", "someone-else")
 
       local selected, needs_explicit = store.select_ambiguous_comment("file.lua", 10, "tkolleh")
 
@@ -585,7 +585,7 @@ describe("review.store", function()
         duckdb.query(
           path,
           "INSERT INTO review_comments (comment_scope, file_path, line_start, side, comment_type, content, author) "
-            .. "VALUES ('line', 'file.lua', 5, 'new', 'issue', 'from another writer', 'other-agent') RETURNING id;",
+            .. "VALUES ('line', 'file.lua', 5, 'right', 'issue', 'from another writer', 'other-agent') RETURNING id;",
           nil,
           done
         )
@@ -664,7 +664,7 @@ describe("review.store", function()
         duckdb.query(
           path,
           "INSERT INTO review_comments (comment_scope, file_path, line_start, side, comment_type, content, author) "
-            .. "VALUES ('line', 'lua/review/duckdb.lua', 47, 'new', 'note', 'reproduces vim.NIL line_end', 'other-agent') RETURNING id;",
+            .. "VALUES ('line', 'lua/review/duckdb.lua', 47, 'right', 'note', 'reproduces vim.NIL line_end', 'other-agent') RETURNING id;",
           nil,
           done
         )
@@ -684,14 +684,13 @@ describe("review.store", function()
 
   -- rule-success ClearingSessionComments: clearing soft-deletes every
   -- comment regardless of author, hiding it from the cache and from a fresh
-  -- sync_from_storage read, without removing the row -- storage.lua's
-  -- hard-delete sweep (ClearedCommentsAreHardDeleted) owns actual removal.
+  -- sync_from_storage read, without removing the row.
   describe("clearing all comments (ClearingSessionComments)", function()
     local duckdb = require("review.duckdb")
 
     it("soft-deletes every comment regardless of author", function()
-      add("file.lua", 10, "note", "mine", nil, "new", "tkolleh")
-      add("file.lua", 20, "note", "someone else's", nil, "new", "other-agent")
+      add("file.lua", 10, "note", "mine", nil, "right", "tkolleh")
+      add("file.lua", 20, "note", "someone else's", nil, "right", "other-agent")
 
       local ok = await(function(done)
         store.clear_comments(done)
@@ -702,7 +701,7 @@ describe("review.store", function()
     end)
 
     it("does not remove the underlying row -- stays recoverable via direct storage access", function()
-      local c = add("file.lua", 10, "note", "recoverable", nil, "new", "tkolleh")
+      local c = add("file.lua", 10, "note", "recoverable", nil, "right", "tkolleh")
 
       await(function(done)
         store.clear_comments(done)
@@ -724,7 +723,7 @@ describe("review.store", function()
     end)
 
     it("is hidden from a fresh sync_from_storage read after clearing", function()
-      add("file.lua", 10, "note", "cleared", nil, "new", "tkolleh")
+      add("file.lua", 10, "note", "cleared", nil, "right", "tkolleh")
       await(function(done)
         store.clear_comments(done)
       end)

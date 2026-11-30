@@ -4,14 +4,14 @@ end
 vim.g.loaded_review = true
 
 local subcommands = {
-  open = { fn = function() require("review").open() end, desc = "Open codediff with review" },
+  open = { fn = function() require("review").open() end, desc = "Open a DiffBandit working-tree review" },
   commits = { fn = function(args) require("review").open_commits(args[1], args[2]) end, desc = "Select commits to review (optional: SHA or rev1 rev2)" },
   ["merge-base"] = { fn = function(args) require("review").open_merge_base(args[1], args[2]) end, desc = "Review changes since the merge base of REV1 and REV2 (REV2 defaults to HEAD)" },
   close = { fn = function() require("review").close() end, desc = "Close and export to clipboard" },
   export = { fn = function() require("review").export() end, desc = "Export comments to clipboard" },
   preview = { fn = function() require("review").preview() end, desc = "Preview exported markdown" },
   sidekick = { fn = function() require("review.export").to_sidekick() end, desc = "Send comments to sidekick.nvim" },
-  clear = { fn = function() require("review").clear() end, desc = "Clear all comments" },
+  clear = { fn = function() require("review").clear() end, desc = "Delete this review's database after confirmation" },
   list = { fn = function() require("review.comments").list() end, desc = "List all comments" },
 }
 

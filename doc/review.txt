@@ -1,4 +1,4 @@
-*review.txt*  Code review annotations for codediff.nvim
+*review.txt*  Code review annotations for diffbandit.nvim
 
 Author: TJ Kolleh
 License: Apache-2.0
@@ -18,7 +18,7 @@ CONTENTS                                                     *review-contents*
 ==============================================================================
 1. OVERVIEW                                                  *review-overview*
 
-review.nvim adds code review annotations on top of |codediff.nvim|: leave
+review.nvim adds code review annotations on top of diffbandit.nvim: leave
 comments (note, suggestion, issue, praise) on lines in a diff view, then
 export them to clipboard or sidekick.nvim for AI chat. See the README for
 full feature list and workflow: https://github.com/tkolleh/review.nvim
@@ -28,8 +28,9 @@ Hard fork of georgeguimaraes/review.nvim (v2.0.0) with DuckDB storage.
 ==============================================================================
 2. REQUIREMENTS                                          *review-requirements*
 
-- Neovim >= 0.11
-- codediff.nvim (https://github.com/esmuellert/codediff.nvim)
+- Neovim >= 0.11 and Git
+- diffbandit.nvim (https://github.com/tkolleh/diffbandit.nvim), with session
+  events and goto_file (tested at d760271)
 - nui.nvim (https://github.com/MunifTanjim/nui.nvim)
 - `duckdb` CLI on your $PATH (https://duckdb.org), used for comment storage
 
@@ -39,7 +40,7 @@ Hard fork of georgeguimaraes/review.nvim (v2.0.0) with DuckDB storage.
 All commands use the `:Review` prefix.
 
                                                                      *:Review*
-:Review                     Open codediff diff view with review keymaps.
+:Review                     Open a DiffBandit working-tree diff with review keymaps.
                             Shows staged and unstaged changes.
 
 :Review open                Same as `:Review`.
@@ -47,6 +48,8 @@ All commands use the `:Review` prefix.
                                                              *:Review-commits*
 :Review commits             Open commit picker (last 50 commits). Use
                             `<Space>` to select a range, `<CR>` to confirm.
+
+:Review commits {rev}       Review a single commit against its first parent.
 
 :Review commits {rev1} {rev2}
                             Review a specific revision range directly,
@@ -127,9 +130,8 @@ All fields are optional; defaults are shown.
 5. KEYMAPS                                                   *review-keymaps*
 
 All keymaps can be customized via `opts.keymaps`. Set a key to `false` to
-disable it. Keymaps are buffer-local to the review diff buffers, which stay
-locked against edits for the whole review; closing it restores each
-buffer's original editability.
+disable it. Keymaps are buffer-local to the two diff panes. DiffBandit keeps
+snapshots read-only; the right pane of a working-tree review is editable.
 
 COMMENTS                                           *review-keymaps-comments*
 
@@ -149,14 +151,14 @@ NAVIGATION                                               *review-keymaps-nav*
 ACTIONS                                               *review-keymaps-actions*
 
     Key         Description ~
-    `C`           Export to clipboard + preview          |n|
+    `X`           Export to clipboard + preview          |n|
     `S`           Send to sidekick.nvim                  |n|
     `<C-r>`       Clear all comments                     |n|
     `q`           Export & close review                   |n|
     `?`           Show help popup                         |n|
 
-Provided by codediff.nvim itself, not review.nvim: `]f`/`[f` (next/previous
-file), `<leader>b` (toggle file panel), `t` (toggle layout), `g?` (help).
+DiffBandit provides `]f`/`[f` for files, `C` for the commit panel, and `g?`
+for keymap help. See |diffbandit-mappings|.
 
 POPUP                                                 *review-keymaps-popup*
 
@@ -203,8 +205,8 @@ named `ReviewAuthorBorder_{hex}` (created on first use, cached thereafter).
 7. EXPORT FORMAT                                              *review-export*
 
 Comments are exported as markdown optimized for AI consumption. The format
-includes file path, line numbers, diff side (old/new), comment type, and
-surrounding code context. Use `:Review export` to preview.
+includes file path, line numbers, comment type, and comment text. A `~`
+prefix marks a left-pane line; right-pane lines have no prefix. Use `:Review export` to preview.
 
 ==============================================================================
 8. STORAGE                                                   *review-storage*
@@ -217,8 +219,12 @@ A literal {rev2} of `HEAD` is keyed on the current branch (short SHA when
 detached); other HEAD-relative revisions and SHAs by short SHA, ref names by
 name.
 
-Safe for concurrent writers (you, a teammate, an AI agent). Sessions expire
-after 7 days.
+Safe for concurrent writers (you, a teammate, an AI agent). Databases do not
+expire. Only an explicitly confirmed `:Review clear` deletes the current
+review's database. Line comments use left/right pane names. A legacy database
+cannot save new line comments, and existing line comments no longer render.
+Export or back up its comments before using `:Review clear` to reset the
+affected branch or range. Reset deletes all comments in that scope.
 
 `color_dark`/`color_light` are GENERATED ALWAYS AS columns DuckDB computes at
 insert time from `author`. DuckDB cannot add them to an existing table, so

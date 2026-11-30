@@ -1,127 +1,94 @@
-local store = require("review.store")
+local api = vim.api
 local comments = require("review.comments")
 local hooks = require("review.hooks")
-local helpers = require("tests.helpers")
+local store = require("review.store")
 
--- codediff.nvim v2.67.2 renamed lifecycle.get_explorer to get_panel_view and
--- folded the panel object into a descriptor, so a session's side panel is now
--- either the file explorer or the commit-history panel. Only the explorer's
--- view has the tree shape codediff.ui.explorer's actions expect.
---
--- Step 0 of the readonly-only-and-bracket-keymaps plan deleted review's own
--- next_file/prev_file/toggle_file_panel keymaps (pure re-wraps of codediff's
--- ]f/[f/<leader>b) along with their get_panel_view call sites. The one
--- surviving call site is comments.lua's M.list(), which navigates the
--- explorer to the selected comment's file -- this file's coverage moved to
--- exercise that instead.
-describe("codediff panel view access via :Review list", function()
-  local orig_buf, mod_buf
-  local real_lifecycle, real_explorer, original_select, original_get_current_tabpage
-  local panel_name, selected
-  local created
-
-  ---@return number bufnr
-  local function new_buf()
-    local buf = vim.api.nvim_create_buf(false, true)
-    table.insert(created, buf)
-    return buf
-  end
+describe(":Review list navigation", function()
+  local origin, tab, left_win, right_win, left, right, choice, choose, label, jumped
+  local saved_diff, saved_tab, saved_select, saved_all
 
   before_each(function()
-    store.clear()
-    created = {}
-    panel_name = "explorer"
-    selected = {}
-
-    orig_buf, mod_buf = new_buf(), new_buf()
-
-    real_lifecycle = package.loaded["codediff.ui.lifecycle"]
-    real_explorer = package.loaded["codediff.ui.explorer"]
-    original_get_current_tabpage = hooks.get_current_tabpage
-
-    hooks.get_current_tabpage = function()
-      return vim.api.nvim_get_current_tabpage()
+    origin = api.nvim_get_current_tabpage()
+    vim.cmd.tabnew()
+    tab = api.nvim_get_current_tabpage()
+    left_win = api.nvim_get_current_win()
+    vim.cmd.vsplit()
+    right_win = api.nvim_get_current_win()
+    left, right = api.nvim_create_buf(false, true), api.nvim_create_buf(false, true)
+    for _, buf in ipairs({ left, right }) do
+      api.nvim_buf_set_lines(buf, 0, -1, false, { "one", "two", "three", "four" })
     end
-
-    package.loaded["codediff.ui.lifecycle"] = {
-      get_panel_name = function()
-        return panel_name
+    saved_diff, saved_tab = package.loaded["review.diff"], hooks.get_current_tabpage
+    saved_select, saved_all = vim.ui.select, store.get_all
+    hooks.get_current_tabpage = api.nvim_get_current_tabpage
+    choice = { type = "note", file = "before.lua", side = "left", line = 2, line_end = 3, text = "a note" }
+    jumped = false
+    package.loaded["review.diff"] = {
+      jump_to_file = function(t, file)
+        assert.equals(tab, t)
+        assert.equals(choice.file, file)
+        api.nvim_win_set_buf(left_win, left)
+        api.nvim_win_set_buf(right_win, right)
+        jumped = true
+        return true
       end,
-      get_panel_view = function()
-        return { tree = { get_nodes = function() return { { path = "src/main.lua" } } end } }
+      get_buffers = function(t)
+        assert.is_true(jumped)
+        assert.equals(tab, t)
+        return left, right
       end,
+      get_paths = function() return "before.lua", "after.lua" end,
     }
-
-    package.loaded["codediff.ui.explorer"] = {
-      select_node = function(_, node)
-        table.insert(selected, node)
-      end,
-    }
-
-    helpers.add(store, "src/main.lua", 1, "note", "seed")
-
-    original_select = vim.ui.select
-    vim.ui.select = function(items, _, on_choice)
-      on_choice(items[1])
+    store.get_all = function() return { choice } end
+    vim.ui.select = function(items, opts, callback)
+      label = opts.format_item(items[1])
+      choose = function() callback(items[1]) end
     end
   end)
 
   after_each(function()
-    vim.ui.select = original_select
-    hooks.get_current_tabpage = original_get_current_tabpage
-    package.loaded["codediff.ui.lifecycle"] = real_lifecycle
-    package.loaded["codediff.ui.explorer"] = real_explorer
-
-    for _, buf in ipairs(created) do
-      if vim.api.nvim_buf_is_valid(buf) then
-        vim.api.nvim_buf_delete(buf, { force = true })
-      end
+    package.loaded["review.diff"], hooks.get_current_tabpage = saved_diff, saved_tab
+    vim.ui.select, store.get_all = saved_select, saved_all
+    api.nvim_set_current_tabpage(tab)
+    vim.cmd("tabclose!")
+    for _, buf in ipairs({ left, right }) do
+      if api.nvim_buf_is_valid(buf) then api.nvim_buf_delete(buf, { force = true }) end
     end
   end)
 
-  it("navigates the explorer to the selected comment's file", function()
-    assert.has_no.errors(function()
-      comments.list()
-    end)
-
-    assert.equals(1, #selected, "select_node was not reached")
-    assert.equals("src/main.lua", selected[1].path)
+  it("jumps to the renamed left path and range start in the originating tab", function()
+    comments.list()
+    assert.is_truthy(label:find("before.lua:~2-~3", 1, true))
+    api.nvim_set_current_tabpage(origin)
+    choose()
+    assert.equals(left_win, api.nvim_get_current_win())
+    assert.same({ 2, 0 }, api.nvim_win_get_cursor(left_win))
   end)
 
-  it("does not hand a history-panel view to the explorer's select_node", function()
-    panel_name = "history"
-
-    assert.has_no.errors(function()
-      comments.list()
-    end)
-
-    assert.equals(0, #selected, "history panel view leaked into explorer navigation")
+  it("focuses the right pane for a right-side comment", function()
+    choice.side, choice.file, choice.line = "right", "after.lua", 3
+    api.nvim_set_current_win(left_win)
+    comments.list()
+    choose()
+    assert.equals(right_win, api.nvim_get_current_win())
+    assert.same({ 3, 0 }, api.nvim_win_get_cursor(right_win))
   end)
 
-  it("no-ops rather than erroring when there is no side panel", function()
-    panel_name = nil
-
-    assert.has_no.errors(function()
-      comments.list()
-    end)
-
-    assert.equals(0, #selected)
+  it("places a file comment at line one on its matching rename path", function()
+    choice.side, choice.line, choice.line_end = nil, 0, nil
+    comments.list()
+    choose()
+    assert.equals(left_win, api.nvim_get_current_win())
+    assert.same({ 1, 0 }, api.nvim_win_get_cursor(left_win))
   end)
 
-  it("falls back to get_explorer on codediff.nvim older than v2.67.2", function()
-    package.loaded["codediff.ui.lifecycle"] = {
-      get_panel_name = function()
-        return "explorer"
-      end,
-      get_explorer = function()
-        return { tree = { get_nodes = function() return { { path = "src/main.lua" } } end } }
-      end,
-    }
-
-    assert.has_no.errors(function()
-      comments.list()
-    end)
-
-    assert.equals(1, #selected, "compat shim did not fall back to get_explorer")
+  it("does not move focus or cursor when the file jump fails", function()
+    package.loaded["review.diff"].jump_to_file = function() return false end
+    comments.list()
+    api.nvim_set_current_tabpage(origin)
+    local win, cursor = api.nvim_get_current_win(), api.nvim_win_get_cursor(0)
+    choose()
+    assert.equals(win, api.nvim_get_current_win())
+    assert.same(cursor, api.nvim_win_get_cursor(win))
   end)
 end)
