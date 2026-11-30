@@ -1,99 +1,82 @@
 # AGENTS.md
 
 ## Project Overview
-review.nvim is a Neovim plugin that adds code review annotations on top of
-[diffbandit.nvim](https://github.com/tkolleh/diffbandit.nvim): comment on lines/ranges in a diff
-view, persist comments per git branch, export as AI-friendly Markdown. Plain Lua plugin
-(`lua/review/*` + `plugin/review.lua`), tested with plenary.nvim.
 
-`tkolleh/review.nvim` (`origin`) is a **hard fork** of `georgeguimaraes/review.nvim` (`upstream`
-remote), diverged as of `v2.0.0`: storage was rewritten onto DuckDB (multi-writer) and the
-direction shifted toward general-purpose multi-author commenting.
+review.nvim is a Lua plugin for annotating local Git diffs in Neovim. DiffBandit provides
+both panes; review.nvim adds file, line, and range comments and exports them as Markdown.
+`tkolleh/review.nvim` is a hard fork of `georgeguimaraes/review.nvim` as of `v2.0.0`:
+Neovim and external reviewers share comments through DuckDB.
 
-## Architecture
-- Layering: `store.lua` (in-memory cache, sync reads) -> `storage.lua` (DuckDB persistence, schema
-  bootstrap) -> `duckdb.lua` (short-lived `duckdb <db> -c "<sql>"` subprocess
-  per call via `vim.system`; `query_with_retry` retries on lock contention only).
-- Loading persisted comments is async: `store.sync_from_storage(callback)` (renamed from
-  `store.load()`; grep for `store.load(` before trusting a remaining caller).
-- DB files live in `~/.local/share/nvim/review/{project-hash}-{branch}.duckdb`, scoped per git
-  branch or explicit revision range (`storage.set_revisions`, which resolves keys once: a literal
-  REV2 `HEAD` keys on the branch; other HEAD-relative revs and SHAs on the short SHA; ref names whole).
-  `:Review merge-base` resolves `git merge-base`, then reuses the range flow.
-- `review_comments.color_dark`/`color_light` are `GENERATED ALWAYS AS` columns. The schema and the
-  key logic are mirrored in `skills/review-nvim/main.py` (`SCHEMA_SQL`, `_rev_key`) — keep in sync.
-- `specs/review-storage.allium` is the behavioural spec for storage; consult it before changing
-  `storage.lua`/`duckdb.lua` semantics. `docs/research/` is background, not authoritative.
+## Repo Map
 
-## Commands
-- For plugins under active local development, use the working checkout for source, API docs,
-  configuration and integration tests. DiffBandit's checkout is `~/ws/diffbandit.nvim`;
-  set `DIFFBANDIT_DIR` to that path for headless validation so uncommitted engine edits are included.
-- Run `just --list`; `just test` runs the full suite, `just test-file tests/<name>_spec.lua` one spec.
-- Needs Neovim >= 0.11, diffbandit.nvim, nui.nvim, and the `duckdb` CLI on `$PATH`. Tests clone
-  plenary.nvim into `/tmp/plenary.nvim` if `PLENARY_DIR` is unset.
-- No linter/formatter is configured; match the style of the file you're editing.
+- `plugin/review.lua` registers `:Review`; `lua/review/init.lua` handles setup and review lifecycle.
+- `lua/review/diff.lua` is the DiffBandit adapter; `lua/review/hooks.lua` handles session events.
+- `lua/review/comments.lua` handles comment actions; `lua/review/export.lua` builds the Markdown.
+- `lua/review/store.lua` owns the in-memory comment cache, synchronous reads, and async writes.
+- `lua/review/storage.lua` selects the database and bootstraps its schema; `lua/review/duckdb.lua` runs queries.
+- `specs/review-diff-integration.allium` defines the DiffBandit contract; `specs/review-workflow.allium` covers review actions and `specs/review-storage.allium` covers persistence.
+- `skills/review-nvim/` contains the external reviewer's CLI (`main.py`) and usage guide (`SKILL.md`).
+- `tests/*_spec.lua` are Plenary specs. `tests/minimal_init.lua` sets up the headless test environment.
 
-## Conventions
-- Never add a long-lived DuckDB connection or FFI binding (crash isolation, `vim.system` timeout).
-- Preserve per-branch/revision-range storage scoping so comments don't leak across reviews.
-- Only `lua/review/diff.lua` accesses the engine. `pcall(require, "diffbandit")` before use; on failure `vim.notify(..., ERROR)` with title
-  `"review.nvim"`.
-- Favor pure helpers and tagged shapes over optional-field soup. `vim.json.decode` turns JSON
-  `null` into `vim.NIL`, not `nil` — see `OptionalFieldsPersistAsAbsent` in the Allium spec.
-- New setup-time side effects in `init.lua` go behind its `initialized` guard; keep the
-  `vim.g.loaded_review` guard in `plugin/review.lua`.
-- Add a spec in `tests/` (one file per concern) with every change; keep diffs small.
+## Setup
+
+- Runtime: Neovim ≥ 0.11, Git, `duckdb` on `PATH`, nui.nvim, and DiffBandit with session events and `goto_file`.
+- Install the plugin and its dependencies using the lazy.nvim example in `README.md` → Installation.
+- Run the commands below from the checkout root. The test recipes require `just`; there is no Lua build step.
+- Plenary is cloned if missing. Set `PLENARY_DIR` to reuse a checkout; the default is `/tmp/plenary.nvim`.
+- For DiffBandit development, use the working engine checkout (`~/ws/diffbandit.nvim` here) for API docs,
+  configuration, and live checks so uncommitted engine changes are included.
+
+## Common Commands
+
+| Command | Purpose |
+|---------|---------|
+| `just --list` | List the available recipes. |
+| `just test-file tests/comments_spec.lua` | Quick: run one spec; substitute the file for your change. |
+| `just test` | Full Plenary suite. |
+| `DIFFBANDIT_DIR="$HOME/ws/diffbandit.nvim" nvim --headless -u NONE -i NONE -l tests/live_keymaps.lua` | Check pane keymaps, restoration, and close/export against the local engine. Adjust the checkout path as needed. |
+
+## Coding Conventions
+
+- Match the surrounding Lua style. There is no configured formatter or linter.
+- Keep setup side effects behind `initialized` in `init.lua`; preserve `vim.g.loaded_review` in the plugin entrypoint.
+- Access DiffBandit only through `diff.lua`. Guard the import with `pcall(require, "diffbandit")`;
+  report a missing engine with `vim.notify` at ERROR level, title `"review.nvim"`.
+- Refresh persisted comments with `store.sync_from_storage(callback)` (formerly `store.load()`).
+  Put work that needs fresh data in the callback; synchronous reads see the cache.
+- Keep DuckDB calls short-lived: one CLI subprocess via `vim.system` with a timeout, no persistent connection
+  or FFI binding. `query_with_retry` retries only on lock contention.
+- Favor pure helpers and tagged shapes. JSON `null` decodes to `vim.NIL`; normalize absent optional fields
+  as specified by `OptionalFieldsPersistAsAbsent`.
+- For storage or schema changes, consult the Allium spec and `skills/review-nvim/SKILL.md`; use the skill
+  for comment access rather than ad-hoc SQL. Mirror schema and revision-key changes in Python's `SCHEMA_SQL` and `_rev_key`.
+
+## Change Workflow
+
+1. Start in the owning module and keep the diff focused on one behavior.
+2. Add or update its spec in `tests/` (one file per concern), then run the single-spec recipe.
+3. Run `just test` for changes shared across concerns. For pane keymap changes, also run the live check above.
+4. Leave `CHANGELOG.md`, `.release-please-manifest.json`, and versions to release-please.
+   Use a `BREAKING CHANGE:` commit footer for a major bump.
+5. Get explicit confirmation before destructive actions (force-push, hard reset, branch deletion, deployment).
+   Do not commit secrets, credentials, or PII.
 
 ## Gotchas
-- DiffBandit registers the session before firing `DiffBanditSessionOpen`. Use its public getters
-  and `User` events; keep editability and pane focus under the engine's control.
-- Tests run as concurrent `nvim --headless` processes; each needs its own
-  `REVIEW_NVIM_TEST_DATA_DIR` (see `tests/minimal_init.lua`) or they hit DuckDB's single-writer lock.
-- DuckDB rejects `ALTER TABLE ... ADD COLUMN ... GENERATED ALWAYS AS`, and bootstrap is
-  `CREATE TABLE IF NOT EXISTS`, so new generated columns never reach old `.duckdb` files. By
-  design: `:Review clear` is the reset path; no migration code.
-- Never expire or automatically clear review databases. Only an explicitly confirmed `:Review clear` resets the current scope.
-- Releases are automated by `release-please`; never hand-edit `CHANGELOG.md`,
-  `.release-please-manifest.json`, or versions. A major bump comes from a `BREAKING CHANGE:` footer.
 
-## Agent Rules
-- For anything touching comment storage/schema, use the repo's `skills/review-nvim/SKILL.md`
-  instead of ad-hoc DuckDB queries.
-- Never run destructive commands (force-push, hard reset, branch deletion, production deploys)
-  without explicit human confirmation.
-- Do NOT commit secrets, credentials, or PII.
+- DiffBandit registers the session before `DiffBanditSessionOpen` fires. Use public getters and `User` events;
+  leave pane focus and editability to the engine.
+- Capture each tab's database scope once (`storage.capture_scope`). Files under `stdpath("data")/review/`
+  are keyed by project hash plus branch or revision range; switching tabs or changing cwd must not redirect writes.
+- In a range, tip `HEAD` follows the branch (short SHA if detached); other HEAD-relative revisions and SHAs
+  pin to a commit. Keep ref names whole before filename sanitization. `:Review merge-base` reuses the range flow.
+- Plenary runs specs in concurrent Neovim processes. Each must mint its own `REVIEW_NVIM_TEST_DATA_DIR`;
+  inheriting the parent's directory reintroduces DuckDB writer-lock collisions.
+- `color_dark` and `color_light` are generated columns. `CREATE TABLE IF NOT EXISTS` does not upgrade old
+  databases, and DuckDB cannot add generated columns with `ALTER TABLE`. Never migrate, expire, or clear
+  databases automatically. Export or back up comments before an explicitly confirmed `:Review clear` resets that scope.
 
 ## When You're Stuck
-- Ask 1 targeted question instead of guessing.
-- If commands fail due to environment/tooling, report the exact error and STOP rather than looping.
-- Prefer the smallest reproducible check that validates the change.
-- When uncertain about architectural decisions, ask before implementing.
 
-<!-- gortex:communities:start -->
-## Community Skills
-
-| Area | Description | Explore |
-|------|-------------|---------|
-| Review Notify | 28 symbols | `analyze(operation:"communities", id:"community-0")` |
-| 1 Dirs Run Duckdb | 18 symbols | `analyze(operation:"communities", id:"community-17")` |
-| Review Literal | 18 symbols | `analyze(operation:"communities", id:"community-14")` |
-| 1 Dirs Cmd Read | 16 symbols | `analyze(operation:"communities", id:"community-19")` |
-| Review Render For Buffer | 14 symbols | `analyze(operation:"communities", id:"community-7")` |
-| Review To Clipboard | 13 symbols | `analyze(operation:"communities", id:"community-1")` |
-| Review Get Session | 13 symbols | `analyze(operation:"communities", id:"community-4")` |
-| 1 Dirs Get Storage Path | 13 symbols | `analyze(operation:"communities", id:"community-18")` |
-| Review Open | 12 symbols | `analyze(operation:"communities", id:"community-8")` |
-| Review On Session Created | 12 symbols | `analyze(operation:"communities", id:"community-3")` |
-| Review M Storage | 12 symbols | `analyze(operation:"communities", id:"community-13")` |
-| Review Get Storage Path | 10 symbols | `analyze(operation:"communities", id:"community-10")` |
-| 1 Dirs Rev Key | 10 symbols | `analyze(operation:"communities", id:"community-16")` |
-| Review Set | 9 symbols | `analyze(operation:"communities", id:"community-5")` |
-| 1 Dirs Join | 5 symbols | `analyze(operation:"communities", id:"community-15")` |
-| Review Show Help | 5 symbols | `analyze(operation:"communities", id:"community-6")` |
-| Tests Delete | 4 symbols | `analyze(operation:"communities", id:"community-20")` |
-| Review Restore Focus | 4 symbols | `analyze(operation:"communities", id:"community-9")` |
-| Review Rev Key | 4 symbols | `analyze(operation:"communities", id:"community-11")` |
-| Review List | 4 symbols | `analyze(operation:"communities", id:"community-12")` |
-
-<!-- gortex:communities:end -->
+- Prefer the smallest reproducible check that exercises the change.
+- If a command fails due to environment or tooling, report the exact error and stop rather than looping.
+- Ask one targeted question instead of guessing, especially before making an architectural decision.
