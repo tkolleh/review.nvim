@@ -33,10 +33,8 @@ def _author_color_expr(palette):
 # color_dark/color_light are GENERATED ALWAYS AS columns, computed by DuckDB
 # at insert time -- not retrofittable onto an existing table (DuckDB 1.5.5
 # rejects `ALTER TABLE ... ADD COLUMN ... GENERATED`), so a pre-existing
-# .duckdb file from before this column existed won't gain it. That's
-# intentional: review comments are disposable per specs/review-storage.allium's
-# session-retention semantics, and `:Review clear` already resets a session's
-# storage file on demand.
+# .duckdb file from before this column existed won't gain it. Keep the
+# existing file; only a user-confirmed `:Review clear` resets it.
 #
 # deleted_at is a plain (non-generated) column, so unlike color_dark/light
 # above it CAN reach a pre-existing .duckdb file via `ALTER TABLE ... ADD
@@ -59,7 +57,7 @@ CREATE TABLE IF NOT EXISTS review_comments (
     file_path       VARCHAR,
     line_start      INTEGER,
     line_end        INTEGER,
-    side            VARCHAR CHECK (side IN ('old', 'new')),
+    side            VARCHAR CHECK (side IN ('left', 'right')),
     comment_type    VARCHAR NOT NULL CHECK (comment_type IN ('note', 'suggestion', 'issue', 'praise')),
     content         VARCHAR NOT NULL,
     author          VARCHAR NOT NULL DEFAULT 'user',
@@ -245,7 +243,7 @@ def cmd_add(args):
 
     scope = "file" if args.line is None else "line"
     line_end = args.line_end if (args.line_end is not None and args.line_end != args.line) else None
-    side = args.side or "new"
+    side = args.side or "right"
 
     sql = f"""INSERT INTO review_comments (comment_scope, file_path, line_start, line_end, side, comment_type, content, author)
 VALUES ({_literal(scope)}, {_literal(args.file)}, {_literal(args.line) if scope == "line" else "NULL"}, {_literal(line_end)}, {_literal(side) if scope == "line" else "NULL"}, {_literal(args.type)}, {_literal(args.content)}, {_literal(args.author)})
@@ -279,7 +277,7 @@ def main():
     add_parser.add_argument("--type", type=str, required=True, choices=["note", "suggestion", "issue", "praise"])
     add_parser.add_argument("--line", type=int, default=None, help="Start line (omit for a file-scope comment)")
     add_parser.add_argument("--line-end", type=int, default=None, help="End line, for a line-range comment")
-    add_parser.add_argument("--side", type=str, default=None, choices=["old", "new"], help="Diff side (line-scope only; defaults to 'new')")
+    add_parser.add_argument("--side", type=str, default=None, choices=["left", "right"], help="Diff side (line-scope only; defaults to 'right')")
     add_parser.add_argument("--rev1", type=str, default=None, help="Start of a commit-range session (requires --rev2); scopes to that range's database instead of the current branch's")
     add_parser.add_argument("--rev2", type=str, default=None, help="End of a commit-range session (requires --rev1)")
     add_parser.set_defaults(func=cmd_add)

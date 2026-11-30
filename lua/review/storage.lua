@@ -229,7 +229,7 @@ CREATE TABLE IF NOT EXISTS review_comments (
     file_path       VARCHAR,
     line_start      INTEGER,
     line_end        INTEGER,
-    side            VARCHAR CHECK (side IN ('old', 'new')),
+    side            VARCHAR CHECK (side IN ('left', 'right')),
     comment_type    VARCHAR NOT NULL CHECK (comment_type IN ('note', 'suggestion', 'issue', 'praise')),
     content         VARCHAR NOT NULL,
     author          VARCHAR NOT NULL DEFAULT 'user',

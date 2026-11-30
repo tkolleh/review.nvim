@@ -5,7 +5,7 @@ description: >-
   AI agent collaborating with human or other-agent reviewers without opening Neovim.
   Use whenever the user asks to check, read, add, or reply to review comments on a
   branch, wants an agent to leave feedback in a code review thread, or mentions
-  review.nvim, codediff.nvim review comments, or a review database/duckdb file under
+  review.nvim, diffbandit.nvim review comments, or a review database/duckdb file under
   ~/.local/share/nvim/review.
 license: MIT
 compatibility: "duckdb CLI, python3, git"
@@ -67,15 +67,15 @@ python3 skills/review-nvim/main.py add \
   --author agent:claude-code --type issue
 
 python3 skills/review-nvim/main.py add \
-  --file src/foo.py --line 10 --line-end 15 --side old \
+  --file src/foo.py --line 10 --line-end 15 --side left \
   --content "Consider extracting this into a helper." \
   --author agent:claude-code --type suggestion
 ```
 
 Omit `--line` for a file-scope comment (attached to the file as a whole, not a
 specific line). Pass `--line` alone for a single-line comment, or `--line` +
-`--line-end` for a range. `--side` (`old`/`new`) only applies to line-scoped comments
-and defaults to `new`.
+`--line-end` for a range. `--side` applies only to line-scoped comments. Use `left` for the
+source pane or `right` for the destination pane (the default).
 
 Pass `--rev1`/`--rev2` (both required together) to use a commit-range review's database
 instead of the current branch's. Use the revisions the plugin used: for

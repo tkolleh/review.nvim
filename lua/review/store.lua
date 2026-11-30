@@ -8,7 +8,7 @@ local duckdb = require("review.duckdb")
 ---@field file string
 ---@field line number
 ---@field line_end? number
----@field side? "old"|"new"
+---@field side? "left"|"right"
 ---@field type "note"|"suggestion"|"issue"|"praise"
 ---@field text string
 ---@field author string
@@ -45,7 +45,7 @@ local function row_to_comment(row)
     file = row.file_path,
     line = row.comment_scope == "file" and 0 or row.line_start,
     line_end = row.line_end,
-    side = row.side or "new",
+    side = row.side or "right",
     type = row.comment_type,
     text = row.content,
     author = row.author,
@@ -153,12 +153,12 @@ end
 ---@param type "note"|"suggestion"|"issue"|"praise"
 ---@param text string
 ---@param line_end? number
----@param side? "old"|"new"
+---@param side? "left"|"right"
 ---@param author? string
 ---@param callback fun(comment: Comment|nil, err: string|nil)
 function M.add(file, line, type, text, line_end, side, author, callback)
   local scope = line == 0 and "file" or "line"
-  local resolved_side = side or "new"
+  local resolved_side = side or "right"
   local resolved_line_end = (line_end and line_end ~= line) and line_end or nil
   local resolved_author = author or "user"
 
@@ -216,7 +216,7 @@ function M.get(id)
 end
 
 ---@param file string
----@param side? "old"|"new"
+---@param side? "left"|"right"
 ---@return Comment[]
 function M.get_for_file(file, side)
   local comments = M.comments[file] or {}
@@ -225,7 +225,7 @@ function M.get_for_file(file, side)
   end
   local filtered = {}
   for _, comment in ipairs(comments) do
-    if comment.line == 0 or (comment.side or "new") == side then
+    if comment.line == 0 or (comment.side or "right") == side then
       table.insert(filtered, comment)
     end
   end
@@ -248,14 +248,14 @@ end
 
 ---@param file string
 ---@param line number
----@param side? "old"|"new"
+---@param side? "left"|"right"
 ---@return Comment|nil
 function M.get_at_line(file, line, side)
   local comments = M.comments[file] or {}
   for _, comment in ipairs(comments) do
     local line_end = comment.line_end or comment.line
     if line >= comment.line and line <= line_end then
-      if not side or (comment.side or "new") == side then
+      if not side or (comment.side or "right") == side then
         return comment
       end
     end
@@ -265,7 +265,7 @@ end
 
 ---@param file string
 ---@param line number
----@param side? "old"|"new"
+---@param side? "left"|"right"
 ---@return Comment[]
 function M.get_all_at_line(file, line, side)
   local comments = M.comments[file] or {}
@@ -273,7 +273,7 @@ function M.get_all_at_line(file, line, side)
   for _, comment in ipairs(comments) do
     local line_end = comment.line_end or comment.line
     if line >= comment.line and line <= line_end then
-      if not side or (comment.side or "new") == side then
+      if not side or (comment.side or "right") == side then
         table.insert(at_line, comment)
       end
     end
@@ -284,14 +284,14 @@ end
 ---@param file string
 ---@param start_line number
 ---@param end_line number
----@param side? "old"|"new"
+---@param side? "left"|"right"
 ---@return Comment|nil
 function M.get_overlapping(file, start_line, end_line, side)
   local comments = M.comments[file] or {}
   for _, comment in ipairs(comments) do
     local c_end = comment.line_end or comment.line
     if comment.line <= end_line and c_end >= start_line then
-      if not side or (comment.side or "new") == side then
+      if not side or (comment.side or "right") == side then
         return comment
       end
     end

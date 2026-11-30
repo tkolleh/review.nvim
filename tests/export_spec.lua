@@ -58,22 +58,22 @@ describe("review.export", function()
       assert.matches("3%. %*%*%[ISSUE%]%*%*", md)
     end)
 
-    it("uses tilde notation for old-side comments", function()
-      helpers.add(store, "src/main.lua", 10, "issue", "Removed bug", nil, "old")
+    it("uses tilde notation for left-side comments", function()
+      helpers.add(store, "src/main.lua", 10, "issue", "Removed bug", nil, "left")
 
       local md = export.generate_markdown()
       assert.matches("src/main.lua:~10", md)
     end)
 
-    it("uses tilde on both ends for old-side range", function()
-      helpers.add(store, "src/main.lua", 10, "issue", "Old range", 15, "old")
+    it("uses tilde on both ends for left-side range", function()
+      helpers.add(store, "src/main.lua", 10, "issue", "Left range", 15, "left")
 
       local md = export.generate_markdown()
       assert.matches("src/main.lua:~10%-~15", md)
     end)
 
-    it("uses normal notation for new-side comments", function()
-      helpers.add(store, "src/main.lua", 10, "issue", "New side", nil, "new")
+    it("uses normal notation for right-side comments", function()
+      helpers.add(store, "src/main.lua", 10, "issue", "Right side", nil, "right")
 
       local md = export.generate_markdown()
       assert.matches("src/main.lua:10", md)
@@ -98,7 +98,7 @@ describe("review.export", function()
         duckdb.query(
           path,
           "INSERT INTO review_comments (comment_scope, file_path, line_start, side, comment_type, content, author) "
-            .. "VALUES ('line', 'src/main.lua', 10, 'new', 'note', 'from another writer', 'other-agent') RETURNING id;",
+            .. "VALUES ('line', 'src/main.lua', 10, 'right', 'note', 'from another writer', 'other-agent') RETURNING id;",
           nil,
           done
         )

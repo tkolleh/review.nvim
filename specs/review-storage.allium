@@ -42,7 +42,7 @@ entity Comment {
     file_path: String when scope = file | line
     line_start: Integer when scope = line
     line_end: Integer when scope = line
-    side: old | new when scope = line
+    side: left | right when scope = line
     comment_type: note | suggestion | issue | praise
     content: String
     author: String
