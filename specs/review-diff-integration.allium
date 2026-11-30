@@ -1,0 +1,83 @@
+-- allium: 3
+-- The code-to-code boundary between review.nvim and its diff engine
+-- (diffbandit.nvim). review.nvim is the caller: it demands a diff view to
+-- render review comments into, and observes the engine's session lifecycle.
+-- The engine owns the view, its editability and its buffers; this spec
+-- records only the boundary review.nvim consumes. This is the "demands"
+-- side of a framework integration contract (Pattern 9): review.nvim calls
+-- the engine's operations, it does not implement them.
+
+use "./review-storage.allium" as storage
+
+-- The diff engine is external code (diffbandit.nvim); its lifecycle is
+-- governed elsewhere.
+external entity DiffEngine {}
+
+-- One file a diff session exposes, with its pre-rename path when renamed.
+value DiffFile {
+    path: String
+    old_path: String?
+}
+
+-- A diff engine session as review.nvim observes it: a review opens against
+-- a working tree, a revision range, or a single commit (from/to), and the
+-- engine exposes the files it covers and which one is current.
+entity DiffSession {
+    review: storage/ReviewSession
+    kind: diff | merge | folder
+    from_revision: String?
+    to_revision: String?
+    current_path: String?
+}
+
+contract DiffSessionService {
+    open_diff: (from_revision: String?, to_revision: String?) -> DiffSession
+    open_file: (session: DiffSession, path: String) -> DiffSession
+    get_session_files: (session: DiffSession) -> List<DiffFile>
+
+    @invariant LifecycleOrdering
+        -- A DiffSession's lifecycle notifications fire in order: opened,
+        -- then zero or more file-opened, then closed -- never closed
+        -- before opened, never a file change before opened.
+
+    @invariant OpenPrecedesRead
+        -- A session's files are readable only after its opened
+        -- notification has fired, and that notification carries the
+        -- session's files and current file, so a consumer never polls.
+}
+
+-- A reviewer opening a review against a diff requests a diff view; the
+-- engine opens a session for it and notifies review.nvim.
+rule OpeningDiffSession {
+    when: DiffViewRequested(review, from, to)
+
+    ensures: DiffSession.created(
+        review: review,
+        kind: diff,
+        from_revision: from,
+        to_revision: to
+    )
+    ensures: DiffSessionOpened(review)
+}
+
+-- A reviewer jumping to a comment's file navigates the session to that
+-- file; the engine moves the session's current file and notifies.
+rule OpeningFileInSession {
+    when: OpenFile(session, path)
+
+    ensures: session.current_path = path
+    ensures: DiffFileOpened(session, path)
+}
+
+surface DiffEngineClient {
+    facing engine: DiffEngine
+
+    contracts:
+        demands DiffSessionService
+
+    @guarantee SessionLifecycleIsObservable
+        -- Opening a review against a diff notifies DiffSessionOpened, a
+        -- reviewer's file jump notifies DiffFileOpened, and closing a
+        -- review notifies DiffSessionClosed -- each carrying enough state
+        -- for review.nvim to render comments without polling.
+}
