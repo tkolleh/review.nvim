@@ -18,8 +18,8 @@ metadata:
 
 # review-nvim
 
-Talk to the same comment thread a human is using in Neovim, from the CLI — no Neovim
-required. `review.nvim` stores comments in a per-git-branch DuckDB file; this skill
+Read or add comments from the CLI to a review a human sees in DiffBandit. The CLI
+uses DuckDB directly, so it needs neither Neovim nor DiffBandit installed. `review.nvim` stores comments in a per-git-branch DuckDB file; this skill
 reads and appends rows in that exact file via short-lived `duckdb <path> -json -c
 "<sql>"` subprocess calls, mirroring `review.nvim`'s own Lua storage layer
 (`lua/review/duckdb.lua`, `storage.lua`, `store.lua`) byte-for-byte in path derivation,

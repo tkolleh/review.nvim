@@ -9,9 +9,9 @@ canonical dev-workflow doc for both humans and AI agents working in this codebas
 
 ## Dev workflow
 
-1. Make your change in the relevant `lua/review/*.lua` module.
+1. For changes to the diff engine integration, start in `lua/review/diff.lua`. Use the working DiffBandit checkout (`~/ws/diffbandit.nvim` here) for its API and help.
 2. Add or update a test in `tests/` (one file per concern, e.g. `*_spec.lua`).
-3. Run `just test` (or `just test-file tests/<name>_spec.lua` while iterating).
+3. Run `just test` (or `just test-file tests/<name>_spec.lua` while iterating). For pane keymap changes, also run the [live DiffBandit check](AGENTS.md#common-commands).
 4. Update `README.md` (and `doc/review.txt` if user-facing commands/keymaps changed).
 5. Keep diffs small and focused.
 

@@ -1,6 +1,6 @@
 # review.nvim
 
-Code review annotations rendered into an external diff viewer, persisted per branch.
+DiffBandit displays the diff; review.nvim annotates it and stores comments per branch or revision range.
 
 ## Language
 
@@ -10,11 +10,10 @@ _Avoid_: session (unqualified)
 
 **Diff session**:
 The **diff engine**'s live diff view in a single Neovim tabpage, which a **review session** observes and renders its comments into.
-_Avoid_: codediff session, review tab
+_Avoid_: review tab (the tab contains the session)
 
 **Diff engine**:
 The external diff viewer review.nvim integrates with (diffbandit.nvim). Rendering, editability, and session-lifecycle notifications belong to it, not to review.nvim.
-_Avoid_: codediff
 
 **Side**:
 Which pane of a diff a line **Comment** anchors to: `left` (source/original) or `right` (destination/modified).

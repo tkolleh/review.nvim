@@ -1,6 +1,6 @@
 # review.nvim 🧐
 
-Code review annotations optimized for AI feedback loops.
+Annotate local Git diffs in DiffBandit’s left and right panes, then share the comments as Markdown.
 
 > **Hard fork** of [georgeguimaraes/review.nvim](https://github.com/georgeguimaraes/review.nvim) as of `v2.0.0`: storage was rewritten onto DuckDB (multi-writer safe), and the focus is now general-purpose multi-author commenting.
 
