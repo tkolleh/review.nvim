@@ -7,7 +7,7 @@ local store = require("review.store")
 -- session, so closing with nothing open has no specified outcome. It used to
 -- reach vim.cmd("tabclose") anyway and surface Neovim's own E784 traceback.
 describe("review.close", function()
-  local real_lifecycle
+  local real_diff
   local notifications
   local real_notify
   local real_count, real_generate_markdown
@@ -56,8 +56,8 @@ describe("review.close", function()
     real_count = store.count
     real_generate_markdown = export.generate_markdown
 
-    real_lifecycle = package.loaded["codediff.ui.lifecycle"]
-    package.loaded["codediff.ui.lifecycle"] = {
+    real_diff = package.loaded["review.diff"]
+    package.loaded["review.diff"] = {
       get_buffers = function()
         return nil, nil
       end,
@@ -67,18 +67,15 @@ describe("review.close", function()
       get_session = function()
         return nil
       end,
-      get_git_context = function()
-        return nil
-      end,
     }
   end)
 
   after_each(function()
-    hooks.on_session_closed()
+    hooks.on_session_closed(vim.api.nvim_get_current_tabpage())
     vim.notify = real_notify
     store.count = real_count
     export.generate_markdown = real_generate_markdown
-    package.loaded["codediff.ui.lifecycle"] = real_lifecycle
+    package.loaded["review.diff"] = real_diff
     store.reset()
 
     for _, buf in ipairs(created) do
@@ -117,7 +114,7 @@ describe("review.close", function()
   describe("with an active session", function()
     before_each(function()
       local orig, mod = new_buf(), new_buf()
-      package.loaded["codediff.ui.lifecycle"].get_buffers = function()
+      package.loaded["review.diff"].get_buffers = function()
         return orig, mod
       end
       hooks.on_session_created(vim.api.nvim_get_current_tabpage())

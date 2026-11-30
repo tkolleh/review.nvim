@@ -63,6 +63,8 @@ end
 ---@param callback? fun(ok: boolean, err: string|nil)
 function M.sync_from_storage(callback)
   callback = callback or function() end
+  -- reset() replaces the cache even when a tab returns to the same database.
+  local cache = M.comments
   local path = db_path()
   if not path then
     callback(false, "no storage path available (not in a git repo?)")
@@ -76,6 +78,10 @@ function M.sync_from_storage(callback)
     end
 
     duckdb.query(path, "SELECT * FROM review_comments WHERE deleted_at IS NULL;", { readonly = true }, function(read_ok, result, read_err)
+      if cache ~= M.comments then
+        callback(false, "review scope changed")
+        return
+      end
       if not read_ok then
         callback(false, read_err)
         return

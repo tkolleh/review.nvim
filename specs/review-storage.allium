@@ -11,7 +11,7 @@
 -- writer uses to honor that discipline -- see CommentAuthor surface's
 -- @guidance for the chosen mechanism and why. `duckdb` becomes a manual
 -- external prerequisite, same tier as this plugin's existing
--- codediff.nvim/nui.nvim/plenary.nvim dependencies -- no bundling or
+-- diffbandit.nvim/nui.nvim/plenary.nvim dependencies -- no bundling or
 -- auto-install is in scope.
 
 entity ReviewSession {

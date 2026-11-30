@@ -6,13 +6,11 @@ local duckdb = require("review.duckdb")
 -- dir; sharing the real XDG path would hit DuckDB's single-writer lock.
 local data_dir = os.getenv("REVIEW_NVIM_TEST_DATA_DIR") or (vim.fn.stdpath("data") .. "/review")
 
--- Filename-safe keys resolved once in set_revisions, so a checkout mid-session
--- can't send later writes to a different file than the earlier loads.
----@type {key1: string, key2: string}|nil
-local current_revisions = nil
+-- A review tab retains its resolved scope even if HEAD or cwd changes.
+local active_scope
 
 function M.clear_revisions()
-  current_revisions = nil
+  active_scope = nil
 end
 
 ---@return string|nil
@@ -101,29 +99,34 @@ local function rev_key(rev, is_tip)
   return (base:gsub("[^%w%-_]", "_"))
 end
 
+local function branch_scope()
+  return { scope = "branch", project_root = get_git_root(), branch_name = get_git_branch() }
+end
+
+---Capture a tab's database identity once. Calling the returned function
+---selects it without consulting the current checkout again.
+function M.capture_scope(rev1, rev2)
+  local scope
+  if rev1 and rev2 then
+    scope = { scope = "revision_range", project_root = get_git_root(), rev1 = rev_key(rev1, false), rev2 = rev_key(rev2, true) }
+  else
+    scope = branch_scope()
+  end
+  return function() active_scope = scope end
+end
+
 function M.set_revisions(rev1, rev2)
-  current_revisions = (rev1 and rev2) and { key1 = rev_key(rev1, false), key2 = rev_key(rev2, true) } or nil
+  if rev1 and rev2 then
+    M.capture_scope(rev1, rev2)()
+  else
+    M.clear_revisions()
+  end
 end
 
 ---@return table
 function M.current_session()
   local now = os.time()
-  local session = {
-    project_root = get_git_root(),
-    created_at = now,
-    updated_at = now,
-  }
-
-  if current_revisions then
-    session.scope = "revision_range"
-    session.rev1 = current_revisions.key1
-    session.rev2 = current_revisions.key2
-  else
-    session.scope = "branch"
-    session.branch_name = get_git_branch()
-  end
-
-  return session
+  return vim.tbl_extend("force", active_scope or branch_scope(), { created_at = now, updated_at = now })
 end
 
 ---@param _session table
@@ -148,7 +151,8 @@ end
 
 ---@return string|nil
 function M.get_storage_path()
-  local git_root = get_git_root()
+  local scope = active_scope or branch_scope()
+  local git_root = scope.project_root
   if not git_root then
     return nil
   end
@@ -158,11 +162,11 @@ function M.get_storage_path()
   -- pcall since mkdir errors if the directory already exists
   pcall(vim.fn.mkdir, data_dir, "p")
 
-  if current_revisions then
-    return string.format("%s/%s-%s_%s.duckdb", data_dir, project_hash, current_revisions.key1, current_revisions.key2)
+  if scope.scope == "revision_range" then
+    return string.format("%s/%s-%s_%s.duckdb", data_dir, project_hash, scope.rev1, scope.rev2)
   end
 
-  local branch = get_git_branch()
+  local branch = scope.branch_name
   if not branch then
     return nil
   end
