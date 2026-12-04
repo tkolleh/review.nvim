@@ -7,6 +7,7 @@ description: >-
   branch, wants an agent to leave feedback in a code review thread, or mentions
   review.nvim, codediff.nvim review comments, or a review database/duckdb file under
   ~/.local/share/nvim/review.
+disable-model-invocation: true
 license: MIT
 compatibility: "duckdb CLI, python3, git"
 metadata:
